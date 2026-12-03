@@ -71,6 +71,7 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 import yaml
 
 import cn_latency
+import fetch_subscriptions as fetch
 
 ALL_NODES_FILE = "all_nodes.yaml"
 # CI 每轮把「解析 + 去重后的候选池」提交成 candidates.yaml，服务器优先消费它；
@@ -105,6 +106,8 @@ PROBE_FILE = "probe.json"
 VERIFY_FILE = "verify.json"
 HK_FILE = "hk_latency.json"
 HEALTH_FILE = "node_health.json"
+SOURCE_MAP_FILE = "source_map.json"
+SOURCE_QUALITY_FILE = "source_quality.json"
 
 SINGBOX_BIN = os.environ.get("SINGBOX_BIN", "./sing-box")
 CONTROLLER = "127.0.0.1:9090"
@@ -165,6 +168,9 @@ HK_ONLY_MIN = int(os.environ.get("HK_ONLY_MIN", 200))
 
 # 淘汰的地板：如果删完会低于这个数，就整批放弃淘汰（宁可脏一点，也不能把订阅砍空）
 MIN_KEEP = int(os.environ.get("MIN_KEEP", 150))
+SOURCE_VERIFY_RETIRE_ROUNDS = int(os.environ.get("SOURCE_VERIFY_RETIRE_ROUNDS", 3))
+SOURCE_MIN_VERIFY_SAMPLE = int(os.environ.get("SOURCE_MIN_VERIFY_SAMPLE", 25))
+SOURCE_MAX_RETIRE_PER_RUN = int(os.environ.get("SOURCE_MAX_RETIRE_PER_RUN", 2))
 
 # 国内可达率先验，只用来决定输出顺序（哪种协议排在前面）和超出上限时怎么裁剪。
 #
@@ -410,6 +416,119 @@ def filter_nodes_by_endpoints(nodes, allowed):
     if not allowed:
         return list(nodes)
     return [n for n in nodes if node_key(n) in allowed]
+
+
+def load_source_context(path=SOURCE_MAP_FILE):
+    """读取候选池的源归属 sidecar；摘要不包含 UUID、密码或完整节点 URI。"""
+    if not os.path.exists(path):
+        return {}
+    try:
+        with open(path, encoding="utf-8") as f:
+            data = json.load(f)
+        if not isinstance(data.get("sources"), dict) or not isinstance(data.get("nodes"), dict):
+            raise ValueError("缺少 sources/nodes")
+        expected = data.get("candidates_sha256")
+        if expected and os.path.exists(CANDIDATES_FILE):
+            actual = hashlib.sha256(open(CANDIDATES_FILE, "rb").read()).hexdigest()
+            if actual != expected:
+                print(f"[警告] {SOURCE_MAP_FILE} 与 {CANDIDATES_FILE} 不是同一次生成；"
+                      "仍按节点身份摘要统计，结果可能少计新节点")
+        return data
+    except Exception as e:
+        print(f"[警告] 读 {path} 失败，跳过源质量统计：{e}")
+        return {}
+
+
+def source_counts(nodes, context):
+    """统计每个源覆盖了多少当前节点；同一节点被多个源收录时每个源都记一次。"""
+    counts = {}
+    if not context:
+        return counts
+    node_sources = context.get("nodes") or {}
+    for node in nodes:
+        for sid in node_sources.get(fetch.node_digest(node), []):
+            counts[sid] = counts.get(sid, 0) + 1
+    return counts
+
+
+def update_source_quality(context, stages):
+    """写入每源从候选到客户端验证的漏斗，并淘汰连续零通过的源。"""
+    if not context:
+        return {}
+    state = fetch.load_source_quality(SOURCE_QUALITY_FILE)
+    sources = state.setdefault("sources", {})
+    now = int(time.time())
+    stage_counts = {name: source_counts(nodes, context)
+                    for name, nodes in stages.items()}
+    retired, rows = [], []
+    retired_this_round = 0
+
+    for sid, meta in (context.get("sources") or {}).items():
+        q = sources.setdefault(sid, {})
+        q.update({"url": meta.get("url", ""), "label": meta.get("label", sid)})
+        q.setdefault("status", "active")
+        history = q.setdefault("history", {})
+        history.setdefault("successful_fetches", 0)
+        history.setdefault("zero_unique_rounds", 0)
+        history.setdefault("zero_verified_rounds", 0)
+
+        counts = {name: int(values.get(sid, 0)) for name, values in stage_counts.items()}
+        candidates = counts.get("candidates", 0)
+        protocol_ok = counts.get("protocol_ok", 0)
+        rate = round(protocol_ok / candidates, 4) if candidates else 0
+        q["last_probe"] = {
+            "updated": now,
+            "candidates": candidates,
+            "representable": counts.get("representable", 0),
+            "probe_attempted": counts.get("probe_attempted", 0),
+            "protocol_ok": protocol_ok,
+            "protocol_rate": rate,
+            "pool_published": counts.get("pool_published", 0),
+            "hk_alive": counts.get("hk_alive", 0),
+            "client_verified": counts.get("client_verified", 0),
+            "client_hk": counts.get("client_hk", 0),
+            "cn_qualified": counts.get("cn_qualified", 0),
+        }
+        if candidates >= SOURCE_MIN_VERIFY_SAMPLE:
+            if protocol_ok > 0:
+                history["zero_verified_rounds"] = 0
+                history["last_verified_at"] = now
+                history["last_protocol_ok"] = protocol_ok
+            else:
+                history["zero_verified_rounds"] = int(
+                    history.get("zero_verified_rounds", 0)) + 1
+            if (q.get("status") == "active"
+                    and int(history.get("zero_verified_rounds", 0)) >= SOURCE_VERIFY_RETIRE_ROUNDS):
+                if retired_this_round < SOURCE_MAX_RETIRE_PER_RUN:
+                    q["status"] = "disabled"
+                    q["retire_reason"] = (
+                        f"连续 {history['zero_verified_rounds']} 轮候选不少于 "
+                        f"{SOURCE_MIN_VERIFY_SAMPLE} 条但 204/STUN 通过为 0")
+                    q["retired_at"] = now
+                    retired.append(q["label"])
+                    retired_this_round += 1
+                else:
+                    print(f"[延迟退役] {q['label']}: 本轮退役名额已满，下轮再处理")
+        rows.append((counts.get("client_verified", 0), protocol_ok, candidates,
+                     q["label"], counts.get("cn_qualified", 0),
+                     counts.get("hk_alive", 0)))
+
+    state["updated"] = now
+    policy = state.setdefault("policy", {})
+    policy.update({
+        "verify_retire_rounds": SOURCE_VERIFY_RETIRE_ROUNDS,
+        "min_verify_sample": SOURCE_MIN_VERIFY_SAMPLE,
+        "max_new_retire_per_run": SOURCE_MAX_RETIRE_PER_RUN,
+    })
+    fetch.write_json_atomic(SOURCE_QUALITY_FILE, state)
+
+    print("[源质量] 客户端实测 / 204 通过 / 候选 / 源")
+    for client_n, verified_n, candidate_n, label, cn_n, hk_n in sorted(rows, reverse=True):
+        print(f"  {client_n:>3} / {verified_n:>4} / {candidate_n:>5} / {label}"
+              f"（CN {cn_n}，HK {hk_n}）")
+    if retired:
+        print("[自动退役] " + ", ".join(retired))
+    return state
 
 
 # ------------------------------------------------------------------ 节点转 URI
@@ -1442,6 +1561,8 @@ def main():
     with open(src, encoding="utf-8") as f:
         nodes = (yaml.safe_load(f) or {}).get("proxies") or []
     print(f"载入 {len(nodes)} 个节点")
+    source_context = load_source_context()
+    source_candidates = list(nodes)
 
     if not nodes:
         print("[错误] 没有节点可用", file=sys.stderr)
@@ -1482,6 +1603,7 @@ def main():
         print(f"[剔除] {sum(dropped_repr.values())} 个节点 sing-box 跑不了："
               f"{dropped_repr}")
     nodes = representable
+    source_representable = list(nodes)
     by_name = {n["name"]: n for n in nodes}
     outbounds = [node_to_outbound(n)[0] for n in nodes]
 
@@ -1510,6 +1632,7 @@ def main():
     if TCP_PREFILTER:
         tcp_probe_nodes = tcp_prefilter(tcp_probe_nodes)
     probe_nodes = tcp_probe_nodes + udp_probe_nodes
+    source_probe_attempted = list(probe_nodes)
     results = [(0, n) for n in probe_nodes]
     print(f"协议校验队列：TCP {len(tcp_probe_nodes)} 个，UDP {len(udp_probe_nodes)} 个")
 
@@ -1556,6 +1679,7 @@ def main():
     print(f"STUN 校验（UDP 协议）：{len(udp_ok)}/{len(udp_nodes)} 通过")
 
     verified |= udp_ok
+    source_protocol_ok = [n for n in probe_nodes if n["name"] in verified]
 
     if not verified:
         print("[错误] 所有隧道都通了，但没有任何节点通过协议级校验（204/STUN）。"
@@ -1623,6 +1747,7 @@ def main():
     # 才不会挑到「干净但连不上」的节点。
     hk_keys = hk_alive_keys(hk, HK_TTL_H)
     hk_subset = [n for n in publishable if node_key(n) in hk_keys]
+    source_hk_alive = list(hk_subset)
     write_subset(hk_subset, HK_POOL_FILE)
 
     # 再产一份「服务器机房在亚洲」的子集：这是免费、不限量的弱信号，
@@ -1670,6 +1795,18 @@ def main():
             continue
         cn_qualified.append(n)
     write_subset(cn_qualified, CN_FILE)
+
+    update_source_quality(source_context, {
+        "candidates": source_candidates,
+        "representable": source_representable,
+        "probe_attempted": source_probe_attempted,
+        "protocol_ok": source_protocol_ok,
+        "pool_published": best,
+        "hk_alive": source_hk_alive,
+        "client_verified": output_nodes,
+        "client_hk": hk_client_nodes,
+        "cn_qualified": cn_qualified,
+    })
 
     # 落一份状态快照（不参与任何判断，只用于观测）
     try:

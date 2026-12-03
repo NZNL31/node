@@ -47,6 +47,9 @@ jobs:
         env:
           MIN_NODES: 50          # 少于这个数说明订阅源集体失效，直接失败
           SOURCE_LIMIT: 5000     # 单个源最多收 5000 个（巨型 dump 兜底）
+          SOURCE_RETIRE_ENABLED: 1
+          SOURCE_RETIRE_ROUNDS: 3
+          SOURCE_MAX_RETIRE_PER_RUN: 2
         run: python fetch_subscriptions.py
 
       - name: 生成候选池
@@ -103,14 +106,14 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "actions@github.com"
 
-          git add candidates.yaml hk_latency.json geo.json
+          git add candidates.yaml source_map.json source_quality.json hk_latency.json geo.json
           if git diff --cached --quiet; then
             echo "候选池没有变化，跳过提交"
             exit 0
           fi
 
           for i in 1 2 3 4; do
-            git add candidates.yaml hk_latency.json geo.json
+            git add candidates.yaml source_map.json source_quality.json hk_latency.json geo.json
             git commit -q -m "chore: 更新候选池 $(date -u '+%Y-%m-%d %H:%M UTC')" || true
             if git push -q origin HEAD:main; then
               echo "推送成功（第 $i 次尝试）"

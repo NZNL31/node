@@ -16,6 +16,8 @@
 | `v2_hk_pool.txt` | 有香港探测点证据的全部验证节点，供刷新香港白名单 | CI |
 | `v2_asia.txt` | `v2_pool.txt` 的子集：服务器机房在亚洲的 | 服务器/CI |
 | `candidates.yaml` | 候选池（拉源 + 解析 + 去重，**未探活**）| CI |
+| `source_map.json` | 候选节点 → 来源的匿名摘要 sidecar；不保存 UUID、密码或节点 URI | CI |
+| `source_quality.json` | 每个源从解析、全局新增、204/STUN、客户端实测、CN/HK 命中的漏斗；连续无贡献的源自动停用 | CI |
 | `client_verified.json` | 用户客户端实测通过的全量/香港端点白名单；只存 `host:port`，不存凭据 | 人工更新 |
 | `geo.json` | 服务器 IP → 归属地/ASN。只用于排序与候选池，**不作为发布门槛** | CI |
 | `hk_latency.json` | check-host 香港探测点的延迟缓存 | CI |
@@ -28,6 +30,10 @@
 
 - **云端供料，云端探活。** 当前主链路完全在 GitHub Actions 中运行，本机不参与节点生成；
   服务器入口 `run.sh` 只保留为可选的手动复测方式。
+- **按最终可用性评价源。** 不按“抓了多少条”判断订阅源。`source_quality.json` 记录每个源经过
+  全局去重后新增多少节点，以及这些节点在 204/STUN、客户端白名单、国内三网和香港探测中的
+  实际命中；一次拉取失败不会删源，成功拉取却连续 3 轮没有全局新增，或至少 25 条候选连续
+  3 轮零通过时才会停用。每轮最多新停用 2 个源，避免网络事故把供料一次性清空。
 - **客户端实测优先。** 用户实际导入并验证过的 `host:port` 写入 `client_verified.json`；发布前还要
   与本轮 204/STUN 结果取交集。未验证节点只进入 `v2_pool.txt`，不再污染主订阅。
 - **只发通过 204 的。** sing-box 的延迟 API 不校验 HTTP 状态码，隧道通 ≠ 出口可用，
@@ -54,7 +60,7 @@
 
 | 文件 | 作用 |
 |---|---|
-| `fetch_subscriptions.py` | 拉源 → 解析 → 完整性清理 → 去重 |
+| `fetch_subscriptions.py` | 拉源 → 解析 → 完整性清理 → 去重 → 源质量与自动退役 |
 | `speed_test.py` | sing-box 探活 → 204/STUN 校验 → 跨轮淘汰 → 写产物 |
 | `hk_probe.py` | check-host 香港探测点补延迟（只访问一个域名） |
 | `cn_latency.py` | Globalping 大陆三网 TCP 入口测速，并生成 `v2_cn.txt` 所需的负证据 |

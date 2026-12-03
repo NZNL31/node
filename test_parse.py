@@ -185,4 +185,39 @@ try:
 except RuntimeError as e:
     assert "空订阅" in str(e), e
 
+# 13) 源标识必须区分同一 GitHub 仓库下的不同文件，节点 sidecar 不能泄露凭据
+raw_a = "https://raw.githubusercontent.com/acme/repo/main/subs/best.txt"
+raw_b = "https://raw.githubusercontent.com/acme/repo/main/subs/mini.txt"
+assert fs.source_id(raw_a) != fs.source_id(raw_b)
+assert fs.source_label(raw_a).endswith("acme/repo/subs/best.txt"), fs.source_label(raw_a)
+assert fs.source_label(raw_b).endswith("acme/repo/subs/mini.txt"), fs.source_label(raw_b)
+secret_node = {"name": "secret", "type": "vless", "server": "1.2.3.8",
+               "port": 443, "uuid": "do-not-write-this"}
+digest = fs.node_digest(secret_node)
+assert "do-not-write-this" not in digest and len(digest) == 32, digest
+
+# 14) 源质量连续零通过会停用；落盘文件仍不能包含节点凭据
+import tempfile
+tmp_quality = tempfile.mkdtemp()
+os.chdir(tmp_quality)
+quality_nodes = [dict(secret_node, name=f"q{i}", server=f"10.0.0.{i + 1}")
+                 for i in range(25)]
+quality_context = {
+    "sources": {"source-a": {"label": "acme/repo/a.txt", "url": raw_a}},
+    "nodes": {fs.node_digest(n): ["source-a"] for n in quality_nodes},
+}
+old_rounds = st.SOURCE_VERIFY_RETIRE_ROUNDS
+old_sample = st.SOURCE_MIN_VERIFY_SAMPLE
+st.SOURCE_VERIFY_RETIRE_ROUNDS = 2
+st.SOURCE_MIN_VERIFY_SAMPLE = 1
+try:
+    st.update_source_quality(quality_context, {"candidates": quality_nodes})
+    st.update_source_quality(quality_context, {"candidates": quality_nodes})
+finally:
+    st.SOURCE_VERIFY_RETIRE_ROUNDS = old_rounds
+    st.SOURCE_MIN_VERIFY_SAMPLE = old_sample
+quality_text = open(st.SOURCE_QUALITY_FILE, encoding="utf-8").read()
+assert "do-not-write-this" not in quality_text
+assert '"status": "disabled"' in quality_text, quality_text
+
 print("解析层回归测试全部通过")

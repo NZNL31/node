@@ -91,9 +91,15 @@ jobs:
             echo "候选池年龄 ${AGE_H}h（阈值 ${MAX_AGE_H}h）"
             [ "$AGE_H" -gt "$MAX_AGE_H" ] && NEED=1
           fi
+          if [ ! -f source_map.json ]; then
+            echo "源归属 sidecar 不存在"
+            NEED=1
+          fi
           if [ "$NEED" = "1" ]; then
             echo "自己拉源"
-            MIN_NODES=50 SOURCE_LIMIT=5000 python fetch_subscriptions.py
+            MIN_NODES=50 SOURCE_LIMIT=5000 \
+              SOURCE_RETIRE_ENABLED=1 SOURCE_RETIRE_ROUNDS=3 \
+              SOURCE_MAX_RETIRE_PER_RUN=2 python fetch_subscriptions.py
             cp all_nodes.yaml candidates.yaml
           fi
 
@@ -124,6 +130,9 @@ jobs:
           CN_MAX_LOSS: 34
           CN_MAX_MS: 400
           GLOBALPING_TOKEN: ${{ secrets.GLOBALPING_TOKEN }}
+          SOURCE_VERIFY_RETIRE_ROUNDS: 3
+          SOURCE_MIN_VERIFY_SAMPLE: 25
+          SOURCE_MAX_RETIRE_PER_RUN: 2
           PYTHONUNBUFFERED: 1
         run: |
           # max_probe=0 表示不限制：给一个足够大的值，交回脚本自己判断
@@ -161,13 +170,13 @@ jobs:
 
       - name: 提交并推送
         run: |
-          git add v2.txt v2_pool.txt v2_hk.txt v2_hk_pool.txt v2_asia.txt v2_cn.txt geo.json hk_latency.json cn_latency.json node_health.json publishable.json status.json 2>/dev/null || true
+          git add v2.txt v2_pool.txt v2_hk.txt v2_hk_pool.txt v2_asia.txt v2_cn.txt geo.json hk_latency.json cn_latency.json node_health.json publishable.json source_map.json source_quality.json status.json 2>/dev/null || true
           if git diff --cached --quiet; then
             echo "没有变化，跳过提交"
             exit 0
           fi
           for i in 1 2 3 4; do
-            git add v2.txt v2_pool.txt v2_hk.txt v2_hk_pool.txt v2_asia.txt v2_cn.txt geo.json hk_latency.json cn_latency.json node_health.json publishable.json status.json 2>/dev/null || true
+            git add v2.txt v2_pool.txt v2_hk.txt v2_hk_pool.txt v2_asia.txt v2_cn.txt geo.json hk_latency.json cn_latency.json node_health.json publishable.json source_map.json source_quality.json status.json 2>/dev/null || true
             git commit -q -m "chore: 更新订阅 $(date -u '+%Y-%m-%d %H:%M UTC')" || true
             if git push -q origin HEAD:main; then
               echo "推送成功（第 $i 次）"

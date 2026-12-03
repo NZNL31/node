@@ -23,6 +23,7 @@ import json
 import os
 import re
 import sys
+import time
 from urllib.parse import unquote, urlparse, parse_qs
 
 import requests
@@ -30,6 +31,13 @@ import yaml
 
 SUBS_FILE = "subscriptions.json"
 OUT_FILE = "all_nodes.yaml"
+SOURCE_MAP_FILE = "source_map.json"
+SOURCE_QUALITY_FILE = "source_quality.json"
+
+# 源的淘汰必须跨轮判断。拉取失败、临时空响应都只算「本轮没数据」，不能立刻删源。
+SOURCE_RETIRE_ENABLED = os.environ.get("SOURCE_RETIRE_ENABLED", "1") == "1"
+SOURCE_RETIRE_ROUNDS = int(os.environ.get("SOURCE_RETIRE_ROUNDS", 3))
+SOURCE_MAX_RETIRE_PER_RUN = int(os.environ.get("SOURCE_MAX_RETIRE_PER_RUN", 2))
 
 TIMEOUT = 25
 # 单个源最多收多少个节点（0 = 不限）。巨型全量 dump 靠这个兜底。
@@ -590,11 +598,57 @@ def source_label(url: str) -> str:
     日志里会变成 9 行一模一样的 "raw.githubusercontent.com: 解析 N 条"，
     看不出来是哪家源在缩水。所以对 GitHub raw 取 owner/repo，其它取 host。
     """
-    host = url.split("//")[-1].split("/")[0]
-    parts = [p.split("?")[0] for p in url.split("//")[-1].split("/")[1:] if p]
-    if ".githubusercontent.com" in host and len(parts) >= 2:
-        return f"{parts[0]}/{parts[1]}"
+    parsed = urlparse(url)
+    host = parsed.netloc or url.split("//")[-1].split("/")[0]
+    parts = [p for p in parsed.path.split("/") if p]
+    if "raw.githubusercontent.com" in host and len(parts) >= 3:
+        owner, repo = parts[0], parts[1]
+        tail = parts[2:]
+        # raw URL 有两种常见写法：owner/repo/refs/heads/branch/path 和
+        # owner/repo/branch/path。分支不参与标签，保留仓库内完整路径，避免同一
+        # 仓库的 best/mini/top100 被记成一个来源。
+        if len(tail) >= 3 and tail[:2] == ["refs", "heads"]:
+            tail = tail[3:]
+        elif len(tail) >= 2:
+            tail = tail[1:]
+        return "/".join([owner, repo] + tail)
     return f"{host}/{parts[0]}" if parts else host
+
+
+def source_id(url: str) -> str:
+    """给订阅 URL 一个稳定、不可反推节点凭据的短标识。"""
+    return hashlib.sha256(url.strip().encode("utf-8")).hexdigest()[:16]
+
+
+def node_digest(node: dict) -> str:
+    """节点身份摘要；只保存摘要，sidecar 里不落 UUID、密码或节点 URI。"""
+    identity = json.dumps(list(node_key(node)), ensure_ascii=False,
+                          separators=(",", ":"))
+    return hashlib.sha256(identity.encode("utf-8")).hexdigest()[:32]
+
+
+def load_source_quality(path=SOURCE_QUALITY_FILE):
+    empty = {"schema": 1, "updated": 0, "sources": {}}
+    if not os.path.exists(path):
+        return empty
+    try:
+        with open(path, encoding="utf-8") as f:
+            data = json.load(f)
+        if not isinstance(data.get("sources"), dict):
+            data["sources"] = {}
+        data.setdefault("schema", 1)
+        data.setdefault("updated", 0)
+        return data
+    except Exception as e:
+        print(f"[警告] 读 {path} 失败，按空质量记录处理：{e}")
+        return empty
+
+
+def write_json_atomic(path: str, data):
+    tmp = path + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(data, f, ensure_ascii=False, indent=1, sort_keys=True)
+    os.replace(tmp, path)
 
 
 def main():
@@ -606,21 +660,50 @@ def main():
         urls = json.load(f).get("subscriptions", [])
 
     headers = {"User-Agent": UA}
-    collected = []          # [(host, kind, [node, ...]), ...]
+    quality = load_source_quality()
+    quality_sources = quality["sources"]
+    collected = []
     stats = []
+    retired_this_round = 0
+    now = int(time.time())
 
     for url in urls:
+        sid = source_id(url)
         host = source_label(url)
+        source_quality = quality_sources.setdefault(sid, {})
+        source_quality.update({"url": url, "label": host})
+        source_quality.setdefault("status", "active")
+        source_quality.setdefault("history", {})
+        history = source_quality["history"]
+        history.setdefault("successful_fetches", 0)
+        history.setdefault("zero_unique_rounds", 0)
+        history.setdefault("zero_verified_rounds", 0)
+
+        if SOURCE_RETIRE_ENABLED and source_quality.get("status") == "disabled":
+            print(f"[自动退役] {host}: {source_quality.get('retire_reason') or '连续无有效贡献'}")
+            stats.append((host, 0, "自动退役"))
+            continue
+
         try:
             resp = requests.get(url, headers=headers, timeout=TIMEOUT)
         except Exception as e:
             print(f"[跳过] {host} 拉取失败: {type(e).__name__}")
             stats.append((host, 0, "拉取失败"))
+            source_quality["last_fetch"] = {
+                "updated": now, "status": "fetch_failed", "error": type(e).__name__,
+                "parsed": 0, "valid": 0, "unique": 0, "sampled": 0,
+                "global_added": 0, "candidate_nodes": 0,
+            }
             continue
 
         if resp.status_code != 200:
             print(f"[跳过] {host} HTTP {resp.status_code}")
             stats.append((host, 0, f"HTTP {resp.status_code}"))
+            source_quality["last_fetch"] = {
+                "updated": now, "status": f"http_{resp.status_code}",
+                "parsed": 0, "valid": 0, "unique": 0, "sampled": 0,
+                "global_added": 0, "candidate_nodes": 0,
+            }
             continue
 
         text = resp.text.strip()
@@ -643,15 +726,23 @@ def main():
                 good.append(node)
         # 巨型源的重复项不能先占掉单源名额：先清理残缺变体和精确重复，
         # 再做有上限的哈希取样，才能让 5000 个名额对应 5000 个不同节点。
-        good, _ = prefer_complete(good)
+        valid_count = len(good)
+        good, local_degraded = prefer_complete(good)
+        complete_count = len(good)
         good = unique_nodes(good)
+        unique_count = len(good)
         good = sample_source(good, SOURCE_LIMIT)
-        collected.append((host, kind, good, len(raw_nodes)))
+        collected.append({
+            "id": sid, "label": host, "kind": kind, "nodes": good,
+            "parsed": len(raw_nodes), "valid": valid_count,
+            "complete": complete_count, "unique": unique_count,
+            "local_degraded": local_degraded,
+        })
 
     # 先按「完整度」清理：同一个节点被多个源写成不同完整度时只留最全的。
     # 必须在去重之前做 —— 去重是先到先得，先到的常常正是那个残缺版本，
     # 之后再比对就没有参照物了（实测这样只能清掉 17 个，而实际有 137 个）。
-    flat = [n for _, _, good, _cnt in collected for n in good]
+    flat = [n for item in collected for n in item["nodes"]]
     before_clean = len(flat)
     survivors, degraded = prefer_complete(flat)
     survived_ids = {id(n) for n in survivors}
@@ -663,11 +754,16 @@ def main():
     nodes = []
     used_names = {}
 
-    for host, kind, good, parsed_count in collected:
+    source_nodes = {item["id"]: [] for item in collected}
+    fetch_counts = {}
+
+    for item in collected:
+        sid, host, kind, good = item["id"], item["label"], item["kind"], item["nodes"]
         added = 0
         for node in good:
             if id(node) not in survived_ids:
                 continue                      # 上面判定为残缺变体
+            source_nodes[sid].append(node_digest(node))
             key = node_key(node)
             if key in seen:
                 continue
@@ -684,15 +780,81 @@ def main():
             nodes.append(node)
             added += 1
 
-        print(f"[{kind}] {host}: 解析 {parsed_count} 条，新增 {added} 条")
+        print(f"[{kind}] {host}: 解析 {item['parsed']} 条，有效 {item['valid']} 条，"
+              f"全局新增 {added} 条")
         stats.append((host, added, kind))
+        fetch_counts[sid] = {
+            "updated": now, "status": "ok", "kind": kind,
+            "parsed": item["parsed"], "valid": item["valid"],
+            "complete": item["complete"], "unique": item["unique"],
+            "local_degraded": item["local_degraded"],
+            "sampled": len(good), "global_added": added,
+        }
 
     with open(OUT_FILE, "w", encoding="utf-8") as f:
         yaml.dump({"proxies": nodes}, f, allow_unicode=True,
                   sort_keys=False, default_flow_style=False)
 
+    candidates_digest = hashlib.sha256(open(OUT_FILE, "rb").read()).hexdigest()
+    source_map_nodes = {}
+    for item in collected:
+        sid = item["id"]
+        for digest in source_nodes.get(sid, []):
+            source_map_nodes.setdefault(digest, set()).add(sid)
+        count = len(set(source_nodes.get(sid, [])))
+        if sid in fetch_counts:
+            fetch_counts[sid]["candidate_nodes"] = count
+
+    source_map = {
+        "schema": 1,
+        "updated": now,
+        "candidates_sha256": candidates_digest,
+        "sources": {
+            item["id"]: {"label": item["label"], "kind": item["kind"],
+                         "url": next(u for u in urls if source_id(u) == item["id"])}
+            for item in collected
+        },
+        "nodes": {k: sorted(v) for k, v in source_map_nodes.items()},
+    }
+    write_json_atomic(SOURCE_MAP_FILE, source_map)
+
+    retired = []
+    for sid, current in fetch_counts.items():
+        q = quality_sources[sid]
+        q["last_fetch"] = current
+        history = q["history"]
+        history["successful_fetches"] = int(history.get("successful_fetches", 0)) + 1
+        if current["global_added"] > 0:
+            history["zero_unique_rounds"] = 0
+            history["last_unique_added"] = current["global_added"]
+            history["last_unique_at"] = now
+        else:
+            history["zero_unique_rounds"] = int(history.get("zero_unique_rounds", 0)) + 1
+        if (SOURCE_RETIRE_ENABLED and q.get("status") == "active"
+                and int(history.get("zero_unique_rounds", 0)) >= SOURCE_RETIRE_ROUNDS):
+            if retired_this_round < SOURCE_MAX_RETIRE_PER_RUN:
+                q["status"] = "disabled"
+                q["retire_reason"] = (
+                    f"连续 {history['zero_unique_rounds']} 次成功拉取但全局新增为 0")
+                q["retired_at"] = now
+                retired.append(q["label"])
+                retired_this_round += 1
+            else:
+                print(f"[延迟退役] {q['label']}: 本轮退役名额已满，下轮再处理")
+
+    quality["updated"] = now
+    quality["policy"] = {
+        "retire_enabled": SOURCE_RETIRE_ENABLED,
+        "retire_rounds": SOURCE_RETIRE_ROUNDS,
+        "max_new_retire_per_run": SOURCE_MAX_RETIRE_PER_RUN,
+        "verified_rounds_env": "SOURCE_VERIFY_RETIRE_ROUNDS",
+    }
+    write_json_atomic(SOURCE_QUALITY_FILE, quality)
+
     print(f"\n合计 {len(nodes)} 个可用节点 -> {OUT_FILE}")
     print(f"来源明细: " + ", ".join(f"{h}:{n}" for h, n, _ in stats))
+    if retired:
+        print("[自动退役] " + ", ".join(retired))
 
     # 订阅源大面积失效时不要发布一份残缺配置，直接让 CI 失败等人来看
     min_nodes = int(os.environ.get("MIN_NODES", 50))
