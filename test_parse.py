@@ -195,9 +195,13 @@ secret_node = {"name": "secret", "type": "vless", "server": "1.2.3.8",
                "port": 443, "uuid": "do-not-write-this"}
 digest = fs.node_digest(secret_node)
 assert "do-not-write-this" not in digest and len(digest) == 32, digest
+import hashlib, tempfile
+with tempfile.NamedTemporaryFile(delete=False) as crlf_file:
+    crlf_file.write(b"a\r\nb\r\n")
+assert fs.file_sha256(crlf_file.name) == hashlib.sha256(b"a\nb\n").hexdigest()
+os.unlink(crlf_file.name)
 
 # 14) 源质量连续零通过会停用；落盘文件仍不能包含节点凭据
-import tempfile
 tmp_quality = tempfile.mkdtemp()
 os.chdir(tmp_quality)
 quality_nodes = [dict(secret_node, name=f"q{i}", server=f"10.0.0.{i + 1}")

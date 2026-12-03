@@ -649,6 +649,13 @@ def write_json_atomic(path: str, data):
     os.replace(tmp, path)
 
 
+def file_sha256(path: str) -> str:
+    """跨平台文件摘要：Windows 检出的 CRLF 与 CI 的 LF 视为同一内容。"""
+    with open(path, "rb") as f:
+        data = f.read().replace(b"\r\n", b"\n")
+    return hashlib.sha256(data).hexdigest()
+
+
 def main():
     if not os.path.exists(SUBS_FILE):
         print(f"[错误] 找不到 {SUBS_FILE}")
@@ -792,7 +799,7 @@ def main():
         yaml.dump({"proxies": nodes}, f, allow_unicode=True,
                   sort_keys=False, default_flow_style=False)
 
-    candidates_digest = hashlib.sha256(open(OUT_FILE, "rb").read()).hexdigest()
+    candidates_digest = file_sha256(OUT_FILE)
     source_map_nodes = {}
     for item in collected:
         sid = item["id"]

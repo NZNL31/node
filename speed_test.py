@@ -431,7 +431,7 @@ def load_source_context(path=SOURCE_MAP_FILE):
             raise ValueError("缺少 sources/nodes")
         expected = data.get("candidates_sha256")
         if expected and os.path.exists(CANDIDATES_FILE):
-            actual = hashlib.sha256(open(CANDIDATES_FILE, "rb").read()).hexdigest()
+            actual = fetch.file_sha256(CANDIDATES_FILE)
             if actual != expected:
                 print(f"[警告] {SOURCE_MAP_FILE} 与 {CANDIDATES_FILE} 不是同一次生成；"
                       "仍按节点身份摘要统计，结果可能少计新节点")
@@ -1770,10 +1770,13 @@ def main():
     except Exception as e:
         print(f"[警告] 写 {ASIA_FILE} 失败: {e}")
     delays = {id(n): d for d, n in results}
+    client_full, client_hk, client_updated = load_client_verified()
+    cn_candidates = (filter_nodes_by_endpoints(publishable, client_full)
+                     if client_full else publishable)
     cn = {}
-    if CN_PING and publishable:
-        target_count = min(CN_PING_TARGETS, MAX_OUTPUT, len(publishable))
-        preliminary = select_nodes(publishable, delays, hk, target_count)
+    if CN_PING and cn_candidates:
+        target_count = min(CN_PING_TARGETS, MAX_OUTPUT, len(cn_candidates))
+        preliminary = select_nodes(cn_candidates, delays, hk, target_count)
         try:
             cn = cn_latency.probe_cn_latency(
                 preliminary, target_limit=target_count, probes=CN_PING_PROBES,
@@ -1781,7 +1784,6 @@ def main():
         except Exception as e:
             print(f"[警告] 中国大陆延迟探测失败，继续使用现有排序: {e}")
     best = select_nodes(publishable, delays, hk, MAX_OUTPUT, cn=cn)
-    client_full, client_hk, client_updated = load_client_verified()
     output_nodes = filter_nodes_by_endpoints(best, client_full)
     if client_full and not output_nodes:
         write_outputs(best, V2_POOL_FILE)
@@ -1795,7 +1797,7 @@ def main():
     write_subset(hk_client_nodes, HK_ONLY_FILE)
 
     cn_qualified = []
-    for n in best:
+    for n in output_nodes:
         e = cn.get(node_key(n))
         if not cn_quality_ok(e):
             continue
