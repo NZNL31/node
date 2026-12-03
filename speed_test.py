@@ -96,6 +96,8 @@ CDN_ASNS = {"AS13335", "AS209242", "AS16625", "AS54113", "AS19551", "AS60068"}
 ASIA_COUNTRIES = {"HK", "JP", "SG", "TW", "KR", "MY", "TH", "VN", "PH", "ID", "MO"}
 ASIA_FILE = "v2_asia.txt"
 V2_FILE = "v2.txt"
+# 只保留大陆三网 TCP 入口探测达到质量线的节点；v2.txt 仍保留全部通过 204 的节点。
+CN_FILE = "v2_cn.txt"
 PROBE_FILE = "probe.json"
 VERIFY_FILE = "verify.json"
 HK_FILE = "hk_latency.json"
@@ -126,10 +128,12 @@ TCP_PREFILTER_RETRIES = int(os.environ.get("TCP_PREFILTER_RETRIES", 1))
 TCP_PREFILTER_MIN_ALIVE = int(os.environ.get("TCP_PREFILTER_MIN_ALIVE", 5))
 # Globalping 只负责给已通过 204/STUN 的节点补一份中国大陆 eyeball 网络延迟先验。
 CN_PING = os.environ.get("CN_PING", "0") == "1"
-CN_PING_TARGETS = int(os.environ.get("CN_PING_TARGETS", 40))
+CN_PING_TARGETS = int(os.environ.get("CN_PING_TARGETS", 80))
 CN_PING_PROBES = int(os.environ.get("CN_PING_PROBES", 3))
 CN_PING_CONCURRENCY = int(os.environ.get("CN_PING_CONCURRENCY", 6))
 CN_PING_TIMEOUT = float(os.environ.get("CN_PING_TIMEOUT", 45))
+CN_MIN_REACHABLE = int(os.environ.get("CN_MIN_REACHABLE", 2))
+CN_MAX_LOSS = float(os.environ.get("CN_MAX_LOSS", 34))
 # 非香港探测点（jp1/sg1/vn1）测出来的延迟加多少偏移再参与排序。
 # 它们离国内更远，直接和香港数值混排会低估香港节点的优势。
 HK_NONHK_PENALTY_MS = float(os.environ.get("HK_NONHK_PENALTY_MS", 30))
@@ -1227,11 +1231,12 @@ def select_nodes(nodes, delays, hk, max_output, cn=None):
     排序规则：按协议分块，国内可达率高的协议排前面（vless/trojan/hysteria2/tuic
     → vmess → ss → ssr）；块内依次是：
 
-      1. 中国大陆探针测得通的（按 mainland RTT 升序）
+      1. 中国大陆探针测得通的（先按丢包率、再按 mainland RTT 升序）
       2. 香港测得通的（按香港延迟升序）
       3. 香港没测过、但 CI 探活的（按 CI 延迟升序）
       4. 两边都没数据的
       5. 香港明确连不上的 —— 大概率是死节点，垫底
+      6. 大陆三网明确都连不上入口的 —— 证据比“没测过”更强，排在最后
 
     为什么以香港数据优先：香港离中国近，它测出的 RTT 加 30ms 左右就是国内用户
     的实际体验；CI 在美国，测出来的值基本只能说明「节点活着」。但它测不出墙，
@@ -1245,7 +1250,7 @@ def select_nodes(nodes, delays, hk, max_output, cn=None):
 
     def cn_result(n):
         e = (cn or {}).get(node_key(n))
-        if not e or e.get("ms") is None:
+        if not e:
             return None
         return e
 
@@ -1273,9 +1278,11 @@ def select_nodes(nodes, delays, hk, max_output, cn=None):
 
     def sort_key(n):
         mainland = cn_result(n)
+        if mainland and mainland.get("ms") is None:
+            return (5, 1, 0, 0)
         if mainland:
-            return (0, geo_rank(n), float(mainland["ms"]),
-                    float(mainland.get("loss") or 0))
+            return (0, float(mainland.get("loss") or 0), geo_rank(n),
+                    float(mainland["ms"]))
         e = None if is_cdn_fronted(n, _GEO) else hk_fresh(n)
         if e:
             ms = e.get("ms")
@@ -1333,9 +1340,11 @@ def select_nodes(nodes, delays, hk, max_output, cn=None):
         e = None if cdn else hk_fresh(node)
         d = delays.get(id(node))
         node = dict(node)
-        if mainland:
+        if mainland and mainland.get("ms") is not None:
             node["name"] = (f"{node['name']} [CN {mainland['ms']:g}ms"
                             f" loss {mainland.get('loss', 0):g}%]")
+        elif mainland:
+            node["name"] = f"{node['name']} [CN 超时]"
         elif cdn:
             # CDN/anycast 前置：探测点连到的是就近边缘，延迟不是到源站的路径，不标数值
             node["name"] = f"{node['name']} [CDN]"
@@ -1367,6 +1376,20 @@ def write_outputs(nodes):
     with open(V2_FILE, "w", encoding="utf-8") as f:
         f.write(base64.b64encode("\n".join(uris).encode()).decode())
     print(f"已写出 {V2_FILE}（{len(uris)} 条 URI）")
+    return len(uris)
+
+
+def write_subset(nodes, path):
+    """写一份 base64 子集；没有合格节点时移除旧子集，避免继续分发过期白名单。"""
+    uris = [u for u in (node_to_uri(n) for n in nodes) if u]
+    if not uris:
+        if os.path.exists(path):
+            os.remove(path)
+        print(f"没有合格节点，已移除 {path}")
+        return 0
+    with open(path, "w", encoding="utf-8") as f:
+        f.write(base64.b64encode("\n".join(uris).encode()).decode())
+    print(f"已写出 {path}（{len(uris)} 条 URI）")
     return len(uris)
 
 
@@ -1590,6 +1613,17 @@ def main():
         except Exception as e:
             print(f"[警告] 中国大陆延迟探测失败，继续使用现有排序: {e}")
     best = select_nodes(publishable, delays, hk, MAX_OUTPUT, cn=cn)
+    cn_qualified = []
+    for n in best:
+        e = cn.get(node_key(n))
+        if not e or e.get("ms") is None:
+            continue
+        if int(e.get("reachable") or 0) < CN_MIN_REACHABLE:
+            continue
+        if float(e.get("loss") or 0) > CN_MAX_LOSS:
+            continue
+        cn_qualified.append(n)
+    write_subset(cn_qualified, CN_FILE)
 
     # 落一份状态快照（不参与任何判断，只用于观测）
     try:
@@ -1610,6 +1644,7 @@ def main():
                 "hk_fresh_alive": len(hk_alive),
                 "publishable": len(publishable),
                 "cn_ping_nodes": len(cn),
+                "cn_qualified": len(cn_qualified),
                 "proxied_via": PROBE_VIA or None,
                 "geo_known": len(_GEO),
                 "asia_nodes": sum(1 for n in best if geo_country(n, _GEO) in ASIA_COUNTRIES),
@@ -1618,11 +1653,14 @@ def main():
     except Exception as e:
         print(f"[警告] 写 {STATUS_FILE} 失败: {e}")
 
-    dist, stat = {}, {"CN": 0, "HK": 0, "HK超时": 0, "本机": 0, "无数据": 0}
+    dist, stat = {}, {"CN": 0, "CN超时": 0, "HK": 0, "HK超时": 0,
+                       "本机": 0, "无数据": 0}
     for n in best:
         dist[n["type"]] = dist.get(n["type"], 0) + 1
         name = n["name"]
-        if "[CN " in name:
+        if name.endswith("[CN 超时]"):
+            stat["CN超时"] += 1
+        elif "[CN " in name:
             stat["CN"] += 1
         elif name.endswith("超时]") and ("[HK " in name or "[JP " in name or "[SG " in name or "[VN " in name):
             stat["HK超时"] += 1
@@ -1634,7 +1672,8 @@ def main():
             stat["无数据"] += 1
     print(f"输出 {len(best)} 个节点（不按延迟淘汰，只按协议排序）")
     print(f"  类型分布: {dist}")
-    print(f"  中国大陆测得 {stat['CN']} 个，香港测得 {stat['HK']} 个，香港超时 {stat['HK超时']} 个，"
+    print(f"  中国大陆测得 {stat['CN']} 个，大陆超时 {stat['CN超时']} 个，"
+          f"香港测得 {stat['HK']} 个，香港超时 {stat['HK超时']} 个，"
           f"本机探活 {stat['本机']} 个，无数据 {stat['无数据']} 个")
     if hk:
         print(f"  香港缓存 {len(hk)} 条（由 hk_probe.py 分轮积累）")

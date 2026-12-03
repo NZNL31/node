@@ -160,6 +160,47 @@ sample = cnl.summarize_measurement({"results": [
      "result": {"stats": {"avg": 40.0, "loss": 10, "rcv": 3}}},
 ]})
 assert sample["ms"] == 34.0 and sample["loss"] == 5.0, sample
+assert sample["reachable"] == 2 and sample["attempted"] == 2, sample
+
+# 大陆三网中一个整点超时，不能被“只统计成功样本”伪装成零丢包
+sample_timeout = cnl.summarize_measurement({"results": [
+    {"probe": {"city": "Shanghai", "network": "Chinanet"},
+     "result": {"status": "finished", "stats": {"avg": 20.0, "loss": 0, "rcv": 3}}},
+    {"probe": {"city": "Changsha", "network": "China Unicom"},
+     "result": {"status": "finished", "stats": {"avg": None, "loss": 100, "rcv": 0}}},
+    {"probe": {"city": "Beijing", "network": "China Mobile"},
+     "result": {"status": "finished", "stats": {"avg": 40.0, "loss": 0, "rcv": 3}}},
+]})
+assert sample_timeout["ms"] == 30.0, sample_timeout
+assert sample_timeout["loss"] == 33.3, sample_timeout
+assert sample_timeout["reachable"] == 2 and sample_timeout["attempted"] == 3, sample_timeout
+
+# Globalping TCP Ping 必须测真实代理端口，而不是默认的 ICMP / TCP 80
+captured = {}
+real_request = cnl._request_json
+
+def fake_globalping(method, path, payload=None, timeout=12):
+    if method == "POST":
+        captured.update(payload)
+        return {"id": "mock-measurement"}
+    return {"status": "finished", "results": [
+        {"probe": {"city": "Shanghai", "network": "Chinanet", "asn": 4134},
+         "result": {"status": "finished",
+                    "stats": {"avg": 31.0, "loss": 0, "rcv": 3}}},
+    ]}
+
+try:
+    cnl._request_json = fake_globalping
+    measured = cnl._probe_target("2.2.2.2", 24443, 3,
+                                 __import__("time").monotonic() + 2)
+finally:
+    cnl._request_json = real_request
+assert captured["target"] == "2.2.2.2", captured
+assert captured["measurementOptions"] == {
+    "packets": 3, "protocol": "TCP", "port": 24443,
+}, captured
+assert [x["asn"] for x in captured["locations"]] == [4134, 4837, 9808], captured
+assert measured["ms"] == 31.0, measured
 
 nodes = [{"name": "us-fast", "type": "vless", "server": "9.9.9.9", "port": 443},
          {"name": "cn-good", "type": "vless", "server": "1.1.1.1", "port": 443}]
@@ -167,5 +208,25 @@ cn_delays = {"1.1.1.1:443": {"ms": 12.0, "loss": 0, "updated": __import__("time"
 out = st.select_nodes(nodes, {id(nodes[0]): 5}, {}, 10, cn=cn_delays)
 assert out[0]["server"] == "1.1.1.1", out
 assert "[CN 12ms loss 0%]" in out[0]["name"], out[0]["name"]
+
+# 大陆实测有丢包时，低 RTT 不能让节点排到零丢包节点前面
+nodes = [{"name": "lossy-fast", "type": "vless", "server": "8.8.8.8", "port": 443},
+         {"name": "stable-slow", "type": "vless", "server": "9.9.9.9", "port": 443}]
+cn_quality = {
+    "8.8.8.8:443": {"ms": 5.0, "loss": 33.3, "reachable": 2, "attempted": 3},
+    "9.9.9.9:443": {"ms": 80.0, "loss": 0.0, "reachable": 3, "attempted": 3},
+}
+out = st.select_nodes(nodes, {}, {}, 10, cn=cn_quality)
+assert out[0]["server"] == "9.9.9.9", out
+
+# 大陆三网都明确连不上时，必须排在“没测过”之后，并标成超时
+nodes = [{"name": "cn-timeout", "type": "vless", "server": "7.7.7.7", "port": 443},
+         {"name": "unmeasured", "type": "vless", "server": "6.6.6.6", "port": 443}]
+cn_timeout = {
+    "7.7.7.7:443": {"ms": None, "loss": 100.0, "reachable": 0, "attempted": 3},
+}
+out = st.select_nodes(nodes, {id(nodes[1]): 30}, {}, 10, cn=cn_timeout)
+assert out[0]["server"] == "6.6.6.6", out
+assert out[1]["name"].endswith("[CN 超时]"), out[1]["name"]
 
 print("\n全部断言通过")
