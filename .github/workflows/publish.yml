@@ -108,8 +108,13 @@ jobs:
           PROBE_TIMEOUT_MS: ${{ inputs.probe_timeout_ms }}
           HK_ONLY: ${{ inputs.hk_only || '0' }}
           PROBE_CONCURRENCY: 64
-          VERIFY_SLOTS: 24
+          TCP_PREFILTER: 1
+          TCP_PREFILTER_CONCURRENCY: 256
+          TCP_PREFILTER_TIMEOUT: 1.5
+          TCP_PREFILTER_RETRIES: 1
+          VERIFY_SLOTS: 48
           VERIFY_TIMEOUT: 8
+          PYTHONUNBUFFERED: 1
         run: |
           # max_probe=0 表示不限制：给一个足够大的值，交回脚本自己判断
           if [ "$MAX_PROBE" = "0" ]; then export MAX_PROBE=100000; fi

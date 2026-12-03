@@ -55,6 +55,12 @@ tuic_a = {"name": "ta", "type": "tuic", "server": "1.1.1.2", "port": 443,
 tuic_b = dict(tuic_a, name="tb", password="pw-b")
 assert fs.node_key(tuic_a) != fs.node_key(tuic_b), fs.node_key(tuic_a)
 
+# 6.1.1) 同一源内的精确重复项必须在取样/探活前合并，不能让重复占名额
+dup_a = dict(full, name="dup-a")
+dup_b = dict(full, name="dup-b")
+assert fs.unique_nodes([dup_a, dup_b]) == [dup_a]
+assert fs.unique_nodes([tuic_a, tuic_b]) == [tuic_a, tuic_b]
+
 # 6.2) SIP002 明文 userinfo 中的百分号编码必须还原
 n = fs.parse_uri("ss://aes-128-gcm:p%40ss%3Aword@1.2.3.4:8388#ss-percent")
 assert n and n["password"] == "p@ss:word", n
@@ -98,6 +104,28 @@ assert st.with_detour(obs, {"tag": "via"})[0]["detour"] == "via"
 assert "detour" not in st.with_detour(obs, None)[0]
 # 不改原对象
 assert "detour" not in obs[0]
+
+# 9.1) TCP 预筛按端点复用，UDP/QUIC 不能因为 TCP 失败被误删
+original_reachable = st._tcp_endpoint_reachable
+original_min_alive = st.TCP_PREFILTER_MIN_ALIVE
+try:
+    st.TCP_PREFILTER_MIN_ALIVE = 1
+    st._tcp_endpoint_reachable = (
+        lambda host, port, timeout, retries: (host == "ok.example", 1)
+    )
+    pf_nodes = [
+        {"name": "ok-1", "type": "vless", "server": "ok.example", "port": 443},
+        {"name": "ok-2", "type": "vmess", "server": "ok.example", "port": 443},
+        {"name": "dead", "type": "trojan", "server": "dead.example", "port": 443},
+        {"name": "udp", "type": "hysteria2", "server": "dead.example", "port": 443},
+        {"name": "quic", "type": "vless", "server": "dead.example", "port": 443,
+         "network": "quic"},
+    ]
+    kept = st.tcp_prefilter(pf_nodes, concurrency=4, timeout=0.1, retries=0)
+    assert [n["name"] for n in kept] == ["ok-1", "ok-2", "udp", "quic"], kept
+finally:
+    st._tcp_endpoint_reachable = original_reachable
+    st.TCP_PREFILTER_MIN_ALIVE = original_min_alive
 
 # 10) 端口自动避让：服务器上客户端常占着 7890（mihomo 混合端口）
 import socket

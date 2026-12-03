@@ -10,11 +10,9 @@
 协议，TCP 端口开不开跟能不能用毫无关系。结果是随机淘汰掉真正可用的节点。
 
 现在的做法：
-  1. 把节点翻译成 sing-box outbound 写进 probe.json，启动 sing-box
-     （clash_api 的 external_controller: 9090）
-  2. 并发调用 /proxies/{name}/delay?url=... 让 sing-box 走真实代理去请求
-     （这两个端点和 mihomo 的 Clash API 语义一致，失败同样是 503/504）
-  3. 首轮失败的节点再补测一轮（并发高时有一批是排队超时，不是真死）
+  1. 先按 server:port 并发做一次低成本 TCP 握手，砍掉明显不可达的端点
+  2. 让保留下来的 TCP 节点直接请求真实 HTTPS 目标，必须收到 204
+  3. UDP 节点直接发 STUN binding 请求，必须收到 binding success
   4. **不按延迟筛选**，只用来排序和打标记（原因见下）
   5. 只输出 v2.txt（base64 的分享链接列表），给 v2rayN + sing-box 内核用
 
@@ -44,6 +42,10 @@
   SINGBOX_BIN        sing-box 可执行文件路径，默认 ./sing-box
   MAX_PROBE          最多探测多少个节点，默认 2500
   PROBE_CONCURRENCY  并发数，默认 32
+  TCP_PREFILTER      204 前先并发做 TCP 连接预筛，默认 1
+  TCP_PREFILTER_CONCURRENCY  预筛并发，默认 256
+  TCP_PREFILTER_TIMEOUT      单个端点预筛超时秒数，默认 1.5
+  TCP_PREFILTER_RETRIES      失败端点重试次数，默认 1
   MAX_OUTPUT         最终最多输出多少个节点，默认 1500（超出才按协议配额裁剪）
   FEATURED_SIZE      🚀 精选 组放多少个节点，默认 30
   HK_TTL_H           香港延迟超过多少小时不再参与排序，默认 96
@@ -112,6 +114,14 @@ TIMEOUT_MS = int(os.environ.get("PROBE_TIMEOUT_MS", 5000))
 MAX_PROBE = int(os.environ.get("MAX_PROBE", 2500))
 CONCURRENCY = int(os.environ.get("PROBE_CONCURRENCY", 32))
 MAX_OUTPUT = int(os.environ.get("MAX_OUTPUT", 1500))
+# GitHub runner 上最贵的一段是「几千个死节点各自等 delay/204 超时」。先做一次
+# 高并发 TCP 连接预筛，把明显握不了手的端点剔掉；活端点随后直接做协议级校验。
+# 这样 204/STUN 既是质量门槛，也是唯一的真实转发测试，不再先 delay 再 204 跑两遍。
+TCP_PREFILTER = os.environ.get("TCP_PREFILTER", "1") == "1"
+TCP_PREFILTER_CONCURRENCY = int(os.environ.get("TCP_PREFILTER_CONCURRENCY", 256))
+TCP_PREFILTER_TIMEOUT = float(os.environ.get("TCP_PREFILTER_TIMEOUT", 1.5))
+TCP_PREFILTER_RETRIES = int(os.environ.get("TCP_PREFILTER_RETRIES", 1))
+TCP_PREFILTER_MIN_ALIVE = int(os.environ.get("TCP_PREFILTER_MIN_ALIVE", 5))
 # 非香港探测点（jp1/sg1/vn1）测出来的延迟加多少偏移再参与排序。
 # 它们离国内更远，直接和香港数值混排会低估香港节点的优势。
 HK_NONHK_PENALTY_MS = float(os.environ.get("HK_NONHK_PENALTY_MS", 30))
@@ -867,39 +877,45 @@ def select_proxy(selector, name):
         return False
 
 
-def http_status_via(port, timeout):
-    """经本地代理端口发一次真实 HTTPS 请求，返回状态码（失败返回 None）。"""
+def http_probe_via(port, timeout):
+    """经本地代理端口发一次真实 HTTPS 请求，返回 (状态码, 耗时毫秒)。"""
     proxy = f"http://127.0.0.1:{port}"
     opener = urllib.request.build_opener(
         urllib.request.ProxyHandler({"http": proxy, "https": proxy}))
+    started = time.monotonic()
     try:
         with opener.open(TEST_URL, timeout=timeout) as resp:
-            return getattr(resp, "status", resp.getcode())
+            code = getattr(resp, "status", resp.getcode())
+            return code, max(1, round((time.monotonic() - started) * 1000))
     except Exception:
-        return None
+        return None, None
+
+
+def http_status_via(port, timeout):
+    """兼容旧调用：只返回状态码。"""
+    return http_probe_via(port, timeout)[0]
 
 
 def verify_204(nodes, slots=VERIFY_SLOTS, timeout=VERIFY_TIMEOUT):
     """
     逐节点验证「经该节点发真实 HTTP 请求，且收到 204」。
 
-    为什么需要这一步：sing-box 的 /proxies/{name}/delay 只保证「请求完成了」，
-    **不校验状态码** —— 实测同一个节点打 generate_204 和打一个必然 404 的路径
-    都会返回延迟。所以延迟通过只能说明隧道通了，不能说明出口是好的（被劫持、
-    被墙插页、只放行特定域名的节点都会通过 delay 但根本不能用）。
+    这一步同时承担可用性与耗时测量：只有真实 HTTPS 请求收到 204 才发布，
+    响应耗时用于排序。它避免了先跑一遍不校验状态码的 delay，再把失败节点
+    整体补测一轮的双倍成本。
     """
     if not nodes:
-        return set(), {}
+        return set(), {}, {}
     port_base = verify_port_base(slots)
     cfg = build_verify_config(nodes, slots, port_base)
     if cfg is None:
-        return set(), {}
+        return set(), {}, {}
     with open(VERIFY_FILE, "w", encoding="utf-8") as f:
         json.dump(cfg, f, ensure_ascii=False)
 
     proc = subprocess.Popen([SINGBOX_BIN, "run", "-c", VERIFY_FILE],
                             stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True)
-    verified, statuses = set(), {}
+    verified, statuses, delays = set(), {}, {}
     try:
         wait_for_clash_api(proc, "204 校验实例")
 
@@ -918,11 +934,12 @@ def verify_204(nodes, slots=VERIFY_SLOTS, timeout=VERIFY_TIMEOUT):
                     return
                 if not select_proxy(selector, n["name"]):
                     continue
-                code = http_status_via(port, timeout)
+                code, elapsed_ms = http_probe_via(port, timeout)
                 with lock:
                     statuses[code] = statuses.get(code, 0) + 1
                     if code == 204:
                         verified.add(n["name"])
+                        delays[n["name"]] = elapsed_ms
 
         threads = [threading.Thread(target=worker, args=(i,), daemon=True)
                    for i in range(slots)]
@@ -936,7 +953,7 @@ def verify_204(nodes, slots=VERIFY_SLOTS, timeout=VERIFY_TIMEOUT):
             proc.wait(timeout=10)
         except subprocess.TimeoutExpired:
             proc.kill()
-    return verified, statuses
+    return verified, statuses, delays
 
 
 def _socks5_udp_associate(port, timeout):
@@ -1016,17 +1033,17 @@ def stun_via(port, timeout, servers=STUN_SERVERS):
 def verify_udp(nodes, slots=VERIFY_SLOTS, timeout=VERIFY_TIMEOUT):
     """UDP 协议（hysteria2 / tuic）的校验：并发槽位 + STUN，与 verify_204 同构。"""
     if not nodes:
-        return set()
+        return set(), {}
     port_base = verify_port_base(slots)
     cfg = build_verify_config(nodes, slots, port_base)
     if cfg is None:
-        return set()
+        return set(), {}
     with open(VERIFY_FILE, "w", encoding="utf-8") as f:
         json.dump(cfg, f, ensure_ascii=False)
 
     proc = subprocess.Popen([SINGBOX_BIN, "run", "-c", VERIFY_FILE],
                             stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True)
-    ok = set()
+    ok, delays = set(), {}
     try:
         wait_for_clash_api(proc, "UDP 校验实例")
 
@@ -1045,9 +1062,12 @@ def verify_udp(nodes, slots=VERIFY_SLOTS, timeout=VERIFY_TIMEOUT):
                     return
                 if not select_proxy(selector, n["name"]):
                     continue
+                started = time.monotonic()
                 if stun_via(port, timeout):
+                    elapsed_ms = max(1, round((time.monotonic() - started) * 1000))
                     with lock:
                         ok.add(n["name"])
+                        delays[n["name"]] = elapsed_ms
 
         threads = [threading.Thread(target=worker, args=(i,), daemon=True)
                    for i in range(slots)]
@@ -1061,7 +1081,79 @@ def verify_udp(nodes, slots=VERIFY_SLOTS, timeout=VERIFY_TIMEOUT):
             proc.wait(timeout=10)
         except subprocess.TimeoutExpired:
             proc.kill()
-    return ok
+    return ok, delays
+
+
+def is_udp_node(node):
+    """hysteria2/tuic 以及 QUIC 传输不能用 TCP 连接预筛。"""
+    return (node.get("type") in UDP_PROTOCOLS
+            or str(node.get("network") or "").lower() == "quic")
+
+
+def _tcp_endpoint_reachable(host, port, timeout, retries):
+    """只验证到节点端口的 TCP 握手，不发送任何代理协议数据。"""
+    for attempt in range(max(0, retries) + 1):
+        try:
+            with socket.create_connection((host, int(port)), timeout=timeout):
+                return True, attempt + 1
+        except OSError:
+            if attempt < retries:
+                time.sleep(0.05)
+    return False, max(1, retries + 1)
+
+
+def tcp_prefilter(nodes, concurrency=TCP_PREFILTER_CONCURRENCY,
+                  timeout=TCP_PREFILTER_TIMEOUT, retries=TCP_PREFILTER_RETRIES):
+    """按 server:port 并发预筛 TCP 端点；同一端点的多个凭证只测一次。"""
+    if not nodes:
+        return nodes
+    endpoints = {}
+    for n in nodes:
+        if is_udp_node(n):
+            continue
+        key = (str(n.get("server", "")).strip("[]").lower(), int(n["port"]))
+        endpoints.setdefault(key, []).append(n)
+    if not endpoints:
+        return nodes
+
+    alive = set()
+    started = time.monotonic()
+    workers = max(1, min(int(concurrency), len(endpoints)))
+    with ThreadPoolExecutor(max_workers=workers) as pool:
+        futures = {
+            pool.submit(_tcp_endpoint_reachable, host, port, timeout, retries): (host, port)
+            for host, port in endpoints
+        }
+        done = 0
+        for fut in as_completed(futures):
+            hostport = futures[fut]
+            try:
+                ok, _attempts = fut.result()
+            except Exception:
+                ok = False
+            if ok:
+                alive.add(hostport)
+            done += 1
+            if done % 250 == 0:
+                print(f"  TCP 预筛进度 {done}/{len(endpoints)}，可达 {len(alive)}")
+
+    elapsed = time.monotonic() - started
+    if len(alive) < TCP_PREFILTER_MIN_ALIVE:
+        print(f"[警告] TCP 预筛仅 {len(alive)}/{len(endpoints)} 个端点可达，"
+              f"疑似 runner 出网异常；关闭预筛继续做完整校验")
+        return nodes
+
+    kept = []
+    for n in nodes:
+        if is_udp_node(n):
+            kept.append(n)
+            continue
+        key = (str(n.get("server", "")).strip("[]").lower(), int(n["port"]))
+        if key in alive:
+            kept.append(n)
+    print(f"TCP 预筛：{len(nodes)} 个节点 → {len(kept)} 个"
+          f"（{len(alive)}/{len(endpoints)} 个端点可达，{elapsed:.1f}s）")
+    return kept
 
 
 def probe_one(name: str):
@@ -1320,27 +1412,16 @@ def main():
 
     probe_nodes = [by_name[o["tag"]] for o in good if o["tag"] in by_name]
 
-    write_probe_config(good)
-
-    print(f"启动 sing-box，开始真实测速（{len(probe_nodes)} 个节点，并发 {CONCURRENCY}）")
-    proc = start_singbox()
-    try:
-        results = probe_all(probe_nodes)
-        # 首轮失败的再补一轮：并发 32 的时候总有一批是核心排队超时，
-        # 不是节点真的连不上。补测一次成本很低，能捞回来不少。
-        alive = {n["name"] for _, n in results}
-        retry = [n for n in probe_nodes if n["name"] not in alive]
-        if retry:
-            print(f"补测首轮失败的 {len(retry)} 个节点…")
-            results += probe_all(retry, label="补测")
-    finally:
-        proc.terminate()
-        try:
-            proc.wait(timeout=10)
-        except subprocess.TimeoutExpired:
-            proc.kill()
-
-    print(f"延迟探活：{len(results)}/{len(probe_nodes)} 个节点隧道能通")
+    # delay 接口不校验 HTTP 状态码，而且对全部失败节点再补测一轮会把耗时翻倍。
+    # 先用高并发 TCP 握手砍掉明显死端点，再直接对保留下来的节点做 204/STUN
+    # 强校验；成功响应本身也带有端到端耗时，足以参与后续排序。
+    tcp_probe_nodes = [n for n in probe_nodes if not is_udp_node(n)]
+    udp_probe_nodes = [n for n in probe_nodes if is_udp_node(n)]
+    if TCP_PREFILTER:
+        tcp_probe_nodes = tcp_prefilter(tcp_probe_nodes)
+    probe_nodes = tcp_probe_nodes + udp_probe_nodes
+    results = [(0, n) for n in probe_nodes]
+    print(f"协议校验队列：TCP {len(tcp_probe_nodes)} 个，UDP {len(udp_probe_nodes)} 个")
 
     # 一个都不通，几乎不可能是「节点全死了」，而是这台机器的出网被拦了：
     # 实测同一批节点在美国机房 725/765 能过 204，所以 0 只说明探测路径有问题。
@@ -1372,16 +1453,16 @@ def main():
     # 真实 HTTP 请求，要求状态码必须是 204 才认为可用（详见 verify_204 的注释）。
     by_name2 = {n["name"]: n for n in probe_nodes}
     delay_alive = [n for _, n in results if n["name"] in by_name2]
-    udp_nodes = [n for n in delay_alive if n["type"] in UDP_PROTOCOLS]
-    tcp_nodes = [n for n in delay_alive if n["type"] not in UDP_PROTOCOLS]
+    udp_nodes = [n for n in delay_alive if is_udp_node(n)]
+    tcp_nodes = [n for n in delay_alive if not is_udp_node(n)]
 
     # TCP 协议：经节点发真实 HTTPS 请求，必须 204
-    verified, statuses = verify_204(tcp_nodes)
+    verified, statuses, tcp_delays = verify_204(tcp_nodes)
     print(f"204 校验（TCP 协议）：{len(verified)}/{len(tcp_nodes)} 通过；"
           f"状态码分布 {dict(sorted(statuses.items(), key=lambda x: str(x[0])))}")
 
     # UDP 协议：经节点发 STUN binding 请求，必须收到 binding success
-    udp_ok = verify_udp(udp_nodes)
+    udp_ok, udp_delays = verify_udp(udp_nodes)
     print(f"STUN 校验（UDP 协议）：{len(udp_ok)}/{len(udp_nodes)} 通过")
 
     verified |= udp_ok
@@ -1402,7 +1483,9 @@ def main():
     except Exception as e:
         print(f"[警告] 写 {PUBLISHABLE_FILE} 失败: {e}")
 
-    results = [(d, n) for d, n in results if n["name"] in verified]
+    delay_by_name = {**tcp_delays, **udp_delays}
+    results = [(delay_by_name[n["name"]], n)
+               for n in probe_nodes if n["name"] in verified]
     print(f"探活完成：{len(results)}/{len(probe_nodes)} 个节点通过协议级校验")
 
     # 淘汰「连续 DEAD_ROUNDS 轮都连不上」的节点。延迟不参与淘汰，连接失败参与。

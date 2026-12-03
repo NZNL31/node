@@ -567,6 +567,19 @@ def node_key(node: dict):
             cred, transport)
 
 
+def unique_nodes(nodes):
+    """按完整节点身份去重，保留第一次出现的顺序。"""
+    seen = set()
+    unique = []
+    for node in nodes:
+        key = node_key(node)
+        if key in seen:
+            continue
+        seen.add(key)
+        unique.append(node)
+    return unique
+
+
 # ------------------------------------------------------------------ 主流程
 
 def source_label(url: str) -> str:
@@ -628,6 +641,10 @@ def main():
             node = normalize_node(node)
             if node:
                 good.append(node)
+        # 巨型源的重复项不能先占掉单源名额：先清理残缺变体和精确重复，
+        # 再做有上限的哈希取样，才能让 5000 个名额对应 5000 个不同节点。
+        good, _ = prefer_complete(good)
+        good = unique_nodes(good)
         good = sample_source(good, SOURCE_LIMIT)
         collected.append((host, kind, good, len(raw_nodes)))
 
