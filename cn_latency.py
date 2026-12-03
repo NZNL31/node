@@ -23,6 +23,7 @@ GLOBALPING_TOKEN = os.environ.get("GLOBALPING_TOKEN", "").strip()
 CN_LATENCY_FILE = "cn_latency.json"
 # 电信、联通、移动各取一个大陆 eyeball 探针，避免只抽到单一运营商。
 CN_CARRIER_ASNS = (4134, 4837, 9808)
+POLL_INTERVAL = float(os.environ.get("GLOBALPING_POLL_INTERVAL", "1.5"))
 _rate_lock = threading.Lock()
 _next_request_at = 0.0
 
@@ -121,17 +122,19 @@ def _probe_target(target, port, probes, deadline):
     created = _request_json("POST", "/measurements", body)
     measurement_id = created["id"]
     while time.monotonic() < deadline:
+        time.sleep(max(0.5, POLL_INTERVAL))
+        if time.monotonic() >= deadline:
+            break
         data = _request_json("GET", f"/measurements/{measurement_id}")
         if data.get("status") == "finished":
             return summarize_measurement(data)
         if data.get("status") in ("failed", "cancelled"):
             return None
-        time.sleep(0.55)
     return None
 
 
-def probe_cn_latency(nodes, target_limit=80, probes=3, concurrency=6,
-                     timeout=45, output_path=CN_LATENCY_FILE):
+def probe_cn_latency(nodes, target_limit=80, probes=3, concurrency=10,
+                     timeout=120, output_path=CN_LATENCY_FILE):
     """按 server:port 去重并测量中国探针 TCP RTT；超时项也会留作负证据。"""
     endpoints = {}
     for node in nodes:

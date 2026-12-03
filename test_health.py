@@ -178,6 +178,7 @@ assert sample_timeout["reachable"] == 2 and sample_timeout["attempted"] == 3, sa
 # Globalping TCP Ping 必须测真实代理端口，而不是默认的 ICMP / TCP 80
 captured = {}
 real_request = cnl._request_json
+real_poll_interval = cnl.POLL_INTERVAL
 
 def fake_globalping(method, path, payload=None, timeout=12):
     if method == "POST":
@@ -191,10 +192,12 @@ def fake_globalping(method, path, payload=None, timeout=12):
 
 try:
     cnl._request_json = fake_globalping
+    cnl.POLL_INTERVAL = 0
     measured = cnl._probe_target("2.2.2.2", 24443, 3,
                                  __import__("time").monotonic() + 2)
 finally:
     cnl._request_json = real_request
+    cnl.POLL_INTERVAL = real_poll_interval
 assert captured["target"] == "2.2.2.2", captured
 assert captured["measurementOptions"] == {
     "packets": 3, "protocol": "TCP", "port": 24443,

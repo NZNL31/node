@@ -118,7 +118,8 @@ jobs:
           CN_PING_TARGETS: 80
           CN_PING_PROBES: 3
           CN_PING_CONCURRENCY: 10
-          CN_PING_TIMEOUT: 45
+          CN_PING_TIMEOUT: 120
+          GLOBALPING_POLL_INTERVAL: 1.5
           CN_MIN_REACHABLE: 2
           CN_MAX_LOSS: 34
           GLOBALPING_TOKEN: ${{ secrets.GLOBALPING_TOKEN }}

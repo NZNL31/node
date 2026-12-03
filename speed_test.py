@@ -130,8 +130,8 @@ TCP_PREFILTER_MIN_ALIVE = int(os.environ.get("TCP_PREFILTER_MIN_ALIVE", 5))
 CN_PING = os.environ.get("CN_PING", "0") == "1"
 CN_PING_TARGETS = int(os.environ.get("CN_PING_TARGETS", 80))
 CN_PING_PROBES = int(os.environ.get("CN_PING_PROBES", 3))
-CN_PING_CONCURRENCY = int(os.environ.get("CN_PING_CONCURRENCY", 6))
-CN_PING_TIMEOUT = float(os.environ.get("CN_PING_TIMEOUT", 45))
+CN_PING_CONCURRENCY = int(os.environ.get("CN_PING_CONCURRENCY", 10))
+CN_PING_TIMEOUT = float(os.environ.get("CN_PING_TIMEOUT", 120))
 CN_MIN_REACHABLE = int(os.environ.get("CN_MIN_REACHABLE", 2))
 CN_MAX_LOSS = float(os.environ.get("CN_MAX_LOSS", 34))
 # 非香港探测点（jp1/sg1/vn1）测出来的延迟加多少偏移再参与排序。
