@@ -103,9 +103,9 @@ jobs:
       - name: 探活 + 协议级校验
         env:
           SINGBOX_BIN: ./sing-box
-          MAX_PROBE: ${{ inputs.max_probe }}
-          MAX_OUTPUT: ${{ inputs.max_output }}
-          PROBE_TIMEOUT_MS: ${{ inputs.probe_timeout_ms }}
+          MAX_PROBE: ${{ inputs.max_probe || '0' }}
+          MAX_OUTPUT: ${{ inputs.max_output || '1500' }}
+          PROBE_TIMEOUT_MS: ${{ inputs.probe_timeout_ms || '4000' }}
           HK_ONLY: ${{ inputs.hk_only || '0' }}
           PROBE_CONCURRENCY: 64
           TCP_PREFILTER: 1
