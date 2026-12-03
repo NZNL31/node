@@ -64,6 +64,8 @@ cp deploy/env.example .env    # 发布方式、并发、可选纯净度、探测
 Muse 的无人值守模式由 `muse.yml` 每 6 小时执行：它使用 GitHub runner 作为探针，
 自动更新 `artifacts/muse/latest/`。这是“云端探针 → 节点 → Muse”的结论，不依赖本机；
 如果必须保证中国大陆本机可用，仍需在相同网络中运行 `muse_filter.py`。
+客户端网络实测通过的紧急快照单独发布在 `artifacts/muse/client-latest/`，不要把它和
+GitHub runner 的 `latest/` 混为同一口径。
 
 ## 注意
 
