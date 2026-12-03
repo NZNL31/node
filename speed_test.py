@@ -1628,6 +1628,18 @@ def main():
         print("[错误] 没有任何节点能被 sing-box 加载，本轮不产出", file=sys.stderr)
         sys.exit(1)
 
+    # 用户客户端实测是比「某次 GitHub runner 204」更强的证据。白名单端点只要仍在
+    # 候选池里且配置完整，就保留给主订阅；204/STUN 继续负责验证池和排序，但不因
+    # runner 到不了而反复丢掉用户已经验证可连的节点。
+    client_full, client_hk, client_updated = load_client_verified()
+    client_candidates = filter_nodes_by_endpoints(nodes, client_full)
+    client_candidate_keys = {node_key(n) for n in client_candidates}
+    if client_full:
+        print(f"[客户端白名单] {len(client_full)} 个端点，当前候选命中 "
+              f"{len(client_candidate_keys)} 个")
+        if not client_candidates:
+            raise RuntimeError("客户端实测白名单在当前候选池中一个都找不到")
+
     probe_nodes = [by_name[o["tag"]] for o in good if o["tag"] in by_name]
 
     # delay 接口不校验 HTTP 状态码，而且对全部失败节点再补测一轮会把耗时翻倍。
@@ -1771,9 +1783,10 @@ def main():
         print(f"[警告] 写 {ASIA_FILE} 失败: {e}")
     delays = {id(n): d for d, n in results}
     cn = {}
-    if CN_PING and publishable:
-        target_count = min(CN_PING_TARGETS, MAX_OUTPUT, len(publishable))
-        preliminary = select_nodes(publishable, delays, hk, target_count)
+    cn_target_nodes = client_candidates if client_full else publishable
+    if CN_PING and cn_target_nodes:
+        target_count = min(CN_PING_TARGETS, MAX_OUTPUT, len(cn_target_nodes))
+        preliminary = select_nodes(cn_target_nodes, delays, hk, target_count)
         try:
             cn = cn_latency.probe_cn_latency(
                 preliminary, target_limit=target_count, probes=CN_PING_PROBES,
@@ -1781,21 +1794,17 @@ def main():
         except Exception as e:
             print(f"[警告] 中国大陆延迟探测失败，继续使用现有排序: {e}")
     best = select_nodes(publishable, delays, hk, MAX_OUTPUT, cn=cn)
-    client_full, client_hk, client_updated = load_client_verified()
-    output_nodes = filter_nodes_by_endpoints(best, client_full)
-    if client_full and not output_nodes:
-        write_outputs(best, V2_POOL_FILE)
-        raise RuntimeError("客户端实测白名单节点本轮全部未通过 204/STUN；"
-                           f"保留 {V2_POOL_FILE}，拒绝回退到未验证全量")
-    if not client_full:
+    if client_full:
+        output_nodes = select_nodes(client_candidates, delays, hk, MAX_OUTPUT, cn=cn)
+    else:
         print(f"[警告] 没有 {CLIENT_VERIFIED_FILE}，{V2_FILE} 暂不按客户端实测过滤")
         output_nodes = best
-    hk_client_nodes = (filter_nodes_by_endpoints(best, client_hk)
+    hk_client_nodes = (filter_nodes_by_endpoints(output_nodes, client_hk)
                        if client_full else hk_subset)
     write_subset(hk_client_nodes, HK_ONLY_FILE)
 
     cn_qualified = []
-    for n in best:
+    for n in output_nodes:
         e = cn.get(node_key(n))
         if not cn_quality_ok(e):
             continue
