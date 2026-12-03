@@ -42,7 +42,6 @@
 | `hk_probe.py` | check-host 香港探测点补延迟（只访问一个域名） |
 | `geo_lookup.py` | 批量查 IP 归属地，增量更新 `geo.json` |
 | `purity.py` / `select_top.py` | 可选：出口 IP 纯净度标注与 top-N 精选 |
-| `muse_filter.py` | 从新鲜候选池做 Muse 专用实测：TCP 预筛 + Muse API + 出口国家 |
 | `run.sh` | 服务器入口：同步 → 候选池 → 预检 → 探活 → 可选纯净度 → 发布 |
 | `doctor.py` | 四层体检：系统时间 / CA / 出网 / 到节点 |
 | `check_cn.py` | 任意视角的 TCP 可达率统计 |
@@ -61,21 +60,14 @@ cp deploy/env.example .env    # 发布方式、并发、可选纯净度、探测
 注意 GitHub 的 `schedule` 是 best-effort —— 实测小时级 cron 基本不触发，所以香港探测
 并进了 3 小时那个任务。
 
-Muse 的无人值守模式由 `muse.yml` 每 6 小时执行：它使用 GitHub runner 作为探针，
-自动更新 `artifacts/muse/latest/`。这是“云端探针 → 节点 → Muse”的结论，不依赖本机；
-如果必须保证中国大陆本机可用，仍需在相同网络中运行 `muse_filter.py`。
-客户端网络实测通过的紧急快照单独发布在 `artifacts/muse/client-latest/`，不要把它和
-GitHub runner 的 `latest/` 混为同一口径。
+集合订阅的 CI 每 3 小时更新候选池，`publish.yml` 负责兜底探活和发布；香港探测
+每小时补充延迟缓存。目标网络的探活仍由 `run.sh` 决定，CI 结果只代表 GitHub runner
+当时能连，不代表国内客户端一定能连。
 
 ## 注意
 
 - 自用项目，不保证可用性，也不提供支持。
 - 节点全部来自公开订阅源，随时会失效；`v2.txt` 是某一轮的快照。
 - 想判断「我这边到底能用哪些」，只能在本地实测 —— 这正是上面「服务器定稿」的原因。
-- 给 Muse 选节点时先跑 `python muse_filter.py`。纯净度和香港延迟只能预测可用性，
-  不能代替本机的代理握手和 Muse API 请求；脚本默认从较新的 `candidates.yaml`
-  里选，把真正通过的节点写到 `v2_muse_ok.txt`，再用这份池子做纯净度排名。
-  也可用 `MUSE_SOURCES=v2.txt` 只测已发布池。固定某个地区可用
-  `MUSE_COUNTRIES=US python muse_filter.py`。香港探针 400ms 不能直接拿来卡本机
-  Muse 往返，后者还包含本机出境、握手和后端响应；默认只记录并按本机耗时排序，
-  需要硬门槛时再设置 `MUSE_MAX_LATENCY_MS=1200`。
+- 纯净度和香港延迟只能做排序或候选池先验，不能替代目标机器上的真实代理握手；
+  需要更换探测视角时使用通用的 `PROBE_VIA`，不要绑定到某个应用。

@@ -46,7 +46,7 @@ jobs:
       - name: 拉取并解析订阅
         env:
           MIN_NODES: 50          # 少于这个数说明订阅源集体失效，直接失败
-          SOURCE_LIMIT: 1200     # 单个源最多收 1200 个（巨型 dump 兜底）
+          SOURCE_LIMIT: 5000     # 单个源最多收 5000 个（巨型 dump 兜底）
         run: python fetch_subscriptions.py
 
       - name: 生成候选池

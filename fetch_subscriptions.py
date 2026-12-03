@@ -33,7 +33,7 @@ OUT_FILE = "all_nodes.yaml"
 
 TIMEOUT = 25
 # 单个源最多收多少个节点（0 = 不限）。巨型全量 dump 靠这个兜底。
-SOURCE_LIMIT = int(os.environ.get("SOURCE_LIMIT", 1200))
+SOURCE_LIMIT = int(os.environ.get("SOURCE_LIMIT", 5000))
 # 用 Clash 的 UA，多数订阅服务会直接返回 Clash YAML，比 base64 更好解析
 UA = "clash.meta/1.19.33"
 
