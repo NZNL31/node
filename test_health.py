@@ -235,4 +235,21 @@ out = st.select_nodes(nodes, {id(nodes[1]): 30}, {}, 10, cn=cn_timeout)
 assert out[0]["server"] == "6.6.6.6", out
 assert out[1]["name"].endswith("[CN 超时]"), out[1]["name"]
 
+# 客户端实测白名单只按端点保存，并能保留同一端点上的多个完整节点身份
+feedback_path = "client_verified_test.json"
+json.dump({
+    "updated": 123,
+    "full": [{"server": "202.50.253.18", "port": 19999},
+             {"server": "Example.COM", "port": 443}],
+    "hk": [{"server": "202.50.253.18", "port": 19999}],
+}, open(feedback_path, "w", encoding="utf-8"))
+full_keys, hk_keys, feedback_updated = st.load_client_verified(feedback_path)
+assert full_keys == {"202.50.253.18:19999", "example.com:443"}, full_keys
+assert hk_keys == {"202.50.253.18:19999"} and feedback_updated == 123
+same_endpoint = [node("202.50.253.18", 19999, "first"),
+                 node("202.50.253.18", 19999, "second"),
+                 node("10.0.0.1", 443, "other")]
+kept_nodes = st.filter_nodes_by_endpoints(same_endpoint, full_keys)
+assert [n["name"] for n in kept_nodes] == ["first", "second"], kept_nodes
+
 print("\n全部断言通过")

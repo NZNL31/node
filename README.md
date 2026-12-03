@@ -9,11 +9,14 @@
 
 | 文件 | 内容 | 谁写 |
 |---|---|---|
-| `v2.txt` | base64 分享链接列表。**每个节点都经过真实 HTTP 204 校验**，UDP 协议另做 STUN 校验 | 服务器/CI |
+| `v2.txt` | 客户端实测白名单 ∩ 本轮 204/STUN 校验结果，作为主订阅 | CI |
+| `v2_pool.txt` | 本轮所有通过 204/STUN 的节点，供发现候选和更新白名单 | CI |
 | `v2_cn.txt` | `v2.txt` 的子集：大陆电信/联通/移动 TCP 入口探测中至少 2 网可连、平均丢包 ≤34%、RTT ≤400ms，适合优先导入 | CI |
-| `v2_hk.txt` | `v2.txt` 的子集：有香港探测点证据的（唯一被验证过与国内可用性相关的信号）| 服务器/CI |
-| `v2_asia.txt` | `v2.txt` 的子集：服务器机房在亚洲的 | 服务器/CI |
+| `v2_hk.txt` | 客户端实测香港白名单 ∩ 本轮 204/STUN 校验结果 | CI |
+| `v2_hk_pool.txt` | 有香港探测点证据的全部验证节点，供刷新香港白名单 | CI |
+| `v2_asia.txt` | `v2_pool.txt` 的子集：服务器机房在亚洲的 | 服务器/CI |
 | `candidates.yaml` | 候选池（拉源 + 解析 + 去重，**未探活**）| CI |
+| `client_verified.json` | 用户客户端实测通过的全量/香港端点白名单；只存 `host:port`，不存凭据 | 人工更新 |
 | `geo.json` | 服务器 IP → 归属地/ASN。只用于排序与候选池，**不作为发布门槛** | CI |
 | `hk_latency.json` | check-host 香港探测点的延迟缓存 | CI |
 | `cn_latency.json` | Globalping 中国大陆三网 eyeball 探针测得的代理入口 TCP RTT/丢包，给已通过 204/STUN 的节点排序并生成 `v2_cn.txt` | CI |
@@ -25,6 +28,8 @@
 
 - **云端供料，云端探活。** 当前主链路完全在 GitHub Actions 中运行，本机不参与节点生成；
   服务器入口 `run.sh` 只保留为可选的手动复测方式。
+- **客户端实测优先。** 用户实际导入并验证过的 `host:port` 写入 `client_verified.json`；发布前还要
+  与本轮 204/STUN 结果取交集。未验证节点只进入 `v2_pool.txt`，不再污染主订阅。
 - **只发通过 204 的。** sing-box 的延迟 API 不校验 HTTP 状态码，隧道通 ≠ 出口可用，
   所以每个节点都要真发一次请求拿到 204 才算数。
 - **CI 探活先预筛再强校验。** 先按 `server:port` 高并发做 TCP 握手，活端点直接做

@@ -96,8 +96,11 @@ CDN_ASNS = {"AS13335", "AS209242", "AS16625", "AS54113", "AS19551", "AS60068"}
 ASIA_COUNTRIES = {"HK", "JP", "SG", "TW", "KR", "MY", "TH", "VN", "PH", "ID", "MO"}
 ASIA_FILE = "v2_asia.txt"
 V2_FILE = "v2.txt"
-# 只保留大陆三网 TCP 入口探测达到质量线的节点；v2.txt 仍保留全部通过 204 的节点。
+# 只保留大陆三网 TCP 入口探测达到质量线的节点。
 CN_FILE = "v2_cn.txt"
+V2_POOL_FILE = "v2_pool.txt"
+HK_POOL_FILE = "v2_hk_pool.txt"
+CLIENT_VERIFIED_FILE = "client_verified.json"
 PROBE_FILE = "probe.json"
 VERIFY_FILE = "verify.json"
 HK_FILE = "hk_latency.json"
@@ -383,6 +386,30 @@ def load_hk_latency():
     except Exception as e:
         print(f"[警告] 读 {HK_FILE} 失败，忽略：{e}")
         return {}
+
+
+def load_client_verified(path=CLIENT_VERIFIED_FILE):
+    """读取客户端实测白名单，只保存端点，不保存 UUID、密码等节点凭据。"""
+    if not os.path.exists(path):
+        return set(), set(), 0
+    try:
+        with open(path, encoding="utf-8") as f:
+            data = json.load(f)
+        def endpoint_keys(items):
+            return {f"{str(item['server']).strip('[]').lower()}:{int(item['port'])}"
+                    for item in items or []}
+        return (endpoint_keys(data.get("full")),
+                endpoint_keys(data.get("hk")), int(data.get("updated") or 0))
+    except Exception as e:
+        print(f"[警告] 读 {path} 失败，退回未筛选结果：{e}")
+        return set(), set(), 0
+
+
+def filter_nodes_by_endpoints(nodes, allowed):
+    """按客户端验证过的 server:port 过滤，同一端点上的完整节点身份全部保留。"""
+    if not allowed:
+        return list(nodes)
+    return [n for n in nodes if node_key(n) in allowed]
 
 
 # ------------------------------------------------------------------ 节点转 URI
@@ -1362,21 +1389,21 @@ def select_nodes(nodes, delays, hk, max_output, cn=None):
 
 # ------------------------------------------------------------------ 输出
 
-def write_outputs(nodes):
+def write_outputs(nodes, path=V2_FILE):
     """
-    只写一份产物：`v2.txt`（base64 的分享链接列表）。
+    写一份 base64 的分享链接列表。
 
     目标是 v2rayN + sing-box 内核，所以不再产出 clash.yaml / singbox.json ——
     sing-box 内核认的是分享链接，v2rayN 负责把链接转成它自己的配置。反过来，
     sing-box 跑不了的写法（xhttp 传输、SSR 协议）在这条链路上也用不了，那些节点
-    在 main() 里就被剔除了，不会进入 v2.txt。
+    在 main() 里就被剔除了，不会进入订阅产物。
     """
     uris = [u for u in (node_to_uri(n) for n in nodes) if u]
     if not uris:
         raise RuntimeError("没有可写入的有效节点，拒绝生成空订阅")
-    with open(V2_FILE, "w", encoding="utf-8") as f:
+    with open(path, "w", encoding="utf-8") as f:
         f.write(base64.b64encode("\n".join(uris).encode()).decode())
-    print(f"已写出 {V2_FILE}（{len(uris)} 条 URI）")
+    print(f"已写出 {path}（{len(uris)} 条 URI）")
     return len(uris)
 
 
@@ -1432,7 +1459,13 @@ def main():
     # sing-box 不可用时降级：不测速，全部保留，但香港排序数据还能用
     if not singbox_available():
         print(f"[警告] 找不到 sing-box（{SINGBOX_BIN}），跳过测速，保留全部节点")
-        write_outputs(select_nodes(nodes, {}, load_hk_latency(), MAX_OUTPUT))
+        fallback = select_nodes(nodes, {}, load_hk_latency(), MAX_OUTPUT)
+        client_full, _client_hk, _updated = load_client_verified()
+        curated = filter_nodes_by_endpoints(fallback, client_full)
+        if client_full and not curated:
+            raise RuntimeError("客户端实测白名单在当前候选池中一个都找不到")
+        write_outputs(fallback, V2_POOL_FILE)
+        write_outputs(curated or fallback, V2_FILE)
         return
 
     # 翻译成 sing-box outbound。翻不了的（xhttp 传输、SSR 协议）**直接剔除**：
@@ -1588,15 +1621,9 @@ def main():
 
     # 额外产出一份「有探测点证据」的子集：下游按纯净度挑优选时，在这个池子里挑
     # 才不会挑到「干净但连不上」的节点。
-    try:
-        hk_keys = hk_alive_keys(hk, HK_TTL_H)
-        hk_subset = [n for n in publishable if node_key(n) in hk_keys]
-        uris = [u for u in (node_to_uri(n) for n in hk_subset) if u]
-        with open(HK_ONLY_FILE, "w", encoding="utf-8") as f:
-            f.write(base64.b64encode("\n".join(uris).encode()).decode())
-        print(f"已写出 {HK_ONLY_FILE}（{len(uris)} 条带探测点证据）")
-    except Exception as e:
-        print(f"[警告] 写 {HK_ONLY_FILE} 失败: {e}")
+    hk_keys = hk_alive_keys(hk, HK_TTL_H)
+    hk_subset = [n for n in publishable if node_key(n) in hk_keys]
+    write_subset(hk_subset, HK_POOL_FILE)
 
     # 再产一份「服务器机房在亚洲」的子集：这是免费、不限量的弱信号，
     # 用来给下游挑优选时扩大候选池（池子不再只有带探测点证据的那几十条）。
@@ -1623,6 +1650,19 @@ def main():
         except Exception as e:
             print(f"[警告] 中国大陆延迟探测失败，继续使用现有排序: {e}")
     best = select_nodes(publishable, delays, hk, MAX_OUTPUT, cn=cn)
+    client_full, client_hk, client_updated = load_client_verified()
+    output_nodes = filter_nodes_by_endpoints(best, client_full)
+    if client_full and not output_nodes:
+        write_outputs(best, V2_POOL_FILE)
+        raise RuntimeError("客户端实测白名单节点本轮全部未通过 204/STUN；"
+                           f"保留 {V2_POOL_FILE}，拒绝回退到未验证全量")
+    if not client_full:
+        print(f"[警告] 没有 {CLIENT_VERIFIED_FILE}，{V2_FILE} 暂不按客户端实测过滤")
+        output_nodes = best
+    hk_client_nodes = (filter_nodes_by_endpoints(best, client_hk)
+                       if client_full else hk_subset)
+    write_subset(hk_client_nodes, HK_ONLY_FILE)
+
     cn_qualified = []
     for n in best:
         e = cn.get(node_key(n))
@@ -1643,7 +1683,11 @@ def main():
             json.dump({
                 "updated": int(time.time()),
                 "updated_utc": time.strftime("%Y-%m-%d %H:%M UTC", time.gmtime()),
-                "nodes": len(best),
+                "nodes": len(output_nodes),
+                "pool_nodes": len(best),
+                "client_verified_updated": client_updated,
+                "client_full": len(client_full),
+                "client_hk": len(client_hk),
                 "by_type": dist,
                 "hk_only": HK_ONLY,
                 "hk_fresh": len(fresh_hk),
@@ -1661,7 +1705,7 @@ def main():
 
     dist, stat = {}, {"CN": 0, "CN超时": 0, "HK": 0, "HK超时": 0,
                        "本机": 0, "无数据": 0}
-    for n in best:
+    for n in output_nodes:
         dist[n["type"]] = dist.get(n["type"], 0) + 1
         name = n["name"]
         if name.endswith("[CN 超时]"):
@@ -1676,7 +1720,7 @@ def main():
             stat["本机"] += 1
         else:
             stat["无数据"] += 1
-    print(f"输出 {len(best)} 个节点（不按延迟淘汰，只按协议排序）")
+    print(f"输出 {len(output_nodes)} 个客户端验证节点（验证池 {len(best)} 个）")
     print(f"  类型分布: {dist}")
     print(f"  中国大陆测得 {stat['CN']} 个，大陆超时 {stat['CN超时']} 个，"
           f"香港测得 {stat['HK']} 个，香港超时 {stat['HK超时']} 个，"
@@ -1686,7 +1730,8 @@ def main():
     if results:
         ds = sorted(d for d, _ in results)
         print(f"  CI 延迟区间: {ds[0]}~{ds[-1]}ms（美国机房测量值，不是你的延迟）")
-    write_outputs(best)
+    write_outputs(best, V2_POOL_FILE)
+    write_outputs(output_nodes, V2_FILE)
 
 
 if __name__ == "__main__":
