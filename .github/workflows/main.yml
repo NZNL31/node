@@ -48,8 +48,6 @@ jobs:
           MIN_NODES: 50          # 少于这个数说明订阅源集体失效，直接失败
           SOURCE_LIMIT: 5000     # 单个源最多收 5000 个（巨型 dump 兜底）
           SOURCE_RETIRE_ENABLED: 1
-          SOURCE_RETIRE_ROUNDS: 3
-          SOURCE_MAX_RETIRE_PER_RUN: 2
         run: python fetch_subscriptions.py
 
       - name: 生成候选池

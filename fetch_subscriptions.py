@@ -36,8 +36,6 @@ SOURCE_QUALITY_FILE = "source_quality.json"
 
 # 源的淘汰必须跨轮判断。拉取失败、临时空响应都只算「本轮没数据」，不能立刻删源。
 SOURCE_RETIRE_ENABLED = os.environ.get("SOURCE_RETIRE_ENABLED", "1") == "1"
-SOURCE_RETIRE_ROUNDS = int(os.environ.get("SOURCE_RETIRE_ROUNDS", 3))
-SOURCE_MAX_RETIRE_PER_RUN = int(os.environ.get("SOURCE_MAX_RETIRE_PER_RUN", 2))
 
 TIMEOUT = 25
 # 单个源最多收多少个节点（0 = 不限）。巨型全量 dump 靠这个兜底。
@@ -664,7 +662,6 @@ def main():
     quality_sources = quality["sources"]
     collected = []
     stats = []
-    retired_this_round = 0
     now = int(time.time())
 
     for url in urls:
@@ -804,6 +801,9 @@ def main():
         count = len(set(source_nodes.get(sid, [])))
         if sid in fetch_counts:
             fetch_counts[sid]["candidate_nodes"] = count
+            fetch_counts[sid]["exclusive_nodes"] = sum(
+                1 for digest in set(source_nodes.get(sid, []))
+                if len(source_map_nodes.get(digest, ())) == 1)
 
     source_map = {
         "schema": 1,
@@ -818,7 +818,6 @@ def main():
     }
     write_json_atomic(SOURCE_MAP_FILE, source_map)
 
-    retired = []
     for sid, current in fetch_counts.items():
         q = quality_sources[sid]
         q["last_fetch"] = current
@@ -830,31 +829,25 @@ def main():
             history["last_unique_at"] = now
         else:
             history["zero_unique_rounds"] = int(history.get("zero_unique_rounds", 0)) + 1
-        if (SOURCE_RETIRE_ENABLED and q.get("status") == "active"
-                and int(history.get("zero_unique_rounds", 0)) >= SOURCE_RETIRE_ROUNDS):
-            if retired_this_round < SOURCE_MAX_RETIRE_PER_RUN:
-                q["status"] = "disabled"
-                q["retire_reason"] = (
-                    f"连续 {history['zero_unique_rounds']} 次成功拉取但全局新增为 0")
-                q["retired_at"] = now
-                retired.append(q["label"])
-                retired_this_round += 1
-            else:
-                print(f"[延迟退役] {q['label']}: 本轮退役名额已满，下轮再处理")
+
+    # subscriptions.json 是人工维护的启用清单。删掉的 URL 仍保留历史质量记录，
+    # 但状态标为 disabled，避免报告里出现一个已经不再使用的“active”源。
+    active_ids = {source_id(url) for url in urls}
+    for sid, q in quality_sources.items():
+        if sid not in active_ids and q.get("status") != "disabled":
+            q["status"] = "disabled"
+            q["retire_reason"] = "已从 subscriptions.json 移除"
+            q["retired_at"] = now
 
     quality["updated"] = now
     quality["policy"] = {
         "retire_enabled": SOURCE_RETIRE_ENABLED,
-        "retire_rounds": SOURCE_RETIRE_ROUNDS,
-        "max_new_retire_per_run": SOURCE_MAX_RETIRE_PER_RUN,
-        "verified_rounds_env": "SOURCE_VERIFY_RETIRE_ROUNDS",
+        "retire_signal": "204/STUN yield updated by speed_test.py",
     }
     write_json_atomic(SOURCE_QUALITY_FILE, quality)
 
     print(f"\n合计 {len(nodes)} 个可用节点 -> {OUT_FILE}")
     print(f"来源明细: " + ", ".join(f"{h}:{n}" for h, n, _ in stats))
-    if retired:
-        print("[自动退役] " + ", ".join(retired))
 
     # 订阅源大面积失效时不要发布一份残缺配置，直接让 CI 失败等人来看
     min_nodes = int(os.environ.get("MIN_NODES", 50))

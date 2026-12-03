@@ -168,7 +168,9 @@ HK_ONLY_MIN = int(os.environ.get("HK_ONLY_MIN", 200))
 
 # 淘汰的地板：如果删完会低于这个数，就整批放弃淘汰（宁可脏一点，也不能把订阅砍空）
 MIN_KEEP = int(os.environ.get("MIN_KEEP", 150))
-SOURCE_VERIFY_RETIRE_ROUNDS = int(os.environ.get("SOURCE_VERIFY_RETIRE_ROUNDS", 3))
+SOURCE_LOW_VERIFY_ROUNDS = int(os.environ.get(
+    "SOURCE_LOW_VERIFY_ROUNDS", os.environ.get("SOURCE_VERIFY_RETIRE_ROUNDS", 3)))
+SOURCE_MIN_VERIFY_RATE = float(os.environ.get("SOURCE_MIN_VERIFY_RATE", 0.01))
 SOURCE_MIN_VERIFY_SAMPLE = int(os.environ.get("SOURCE_MIN_VERIFY_SAMPLE", 25))
 SOURCE_MAX_RETIRE_PER_RUN = int(os.environ.get("SOURCE_MAX_RETIRE_PER_RUN", 2))
 
@@ -452,7 +454,7 @@ def source_counts(nodes, context):
 
 
 def update_source_quality(context, stages):
-    """写入每源从候选到客户端验证的漏斗，并淘汰连续零通过的源。"""
+    """写入每源从候选到客户端验证的漏斗，并淘汰连续低通过率的源。"""
     if not context:
         return {}
     state = fetch.load_source_quality(SOURCE_QUALITY_FILE)
@@ -470,7 +472,9 @@ def update_source_quality(context, stages):
         history = q.setdefault("history", {})
         history.setdefault("successful_fetches", 0)
         history.setdefault("zero_unique_rounds", 0)
-        history.setdefault("zero_verified_rounds", 0)
+        if "low_verified_rounds" not in history:
+            history["low_verified_rounds"] = int(
+                history.pop("zero_verified_rounds", 0))
 
         counts = {name: int(values.get(sid, 0)) for name, values in stage_counts.items()}
         candidates = counts.get("candidates", 0)
@@ -490,20 +494,21 @@ def update_source_quality(context, stages):
             "cn_qualified": counts.get("cn_qualified", 0),
         }
         if candidates >= SOURCE_MIN_VERIFY_SAMPLE:
-            if protocol_ok > 0:
-                history["zero_verified_rounds"] = 0
+            if rate >= SOURCE_MIN_VERIFY_RATE:
+                history["low_verified_rounds"] = 0
                 history["last_verified_at"] = now
                 history["last_protocol_ok"] = protocol_ok
             else:
-                history["zero_verified_rounds"] = int(
-                    history.get("zero_verified_rounds", 0)) + 1
+                history["low_verified_rounds"] = int(
+                    history.get("low_verified_rounds", 0)) + 1
             if (q.get("status") == "active"
-                    and int(history.get("zero_verified_rounds", 0)) >= SOURCE_VERIFY_RETIRE_ROUNDS):
+                    and int(history.get("low_verified_rounds", 0)) >= SOURCE_LOW_VERIFY_ROUNDS):
                 if retired_this_round < SOURCE_MAX_RETIRE_PER_RUN:
                     q["status"] = "disabled"
                     q["retire_reason"] = (
-                        f"连续 {history['zero_verified_rounds']} 轮候选不少于 "
-                        f"{SOURCE_MIN_VERIFY_SAMPLE} 条但 204/STUN 通过为 0")
+                        f"连续 {history['low_verified_rounds']} 轮候选不少于 "
+                        f"{SOURCE_MIN_VERIFY_SAMPLE} 条但 204/STUN 通过率低于 "
+                        f"{SOURCE_MIN_VERIFY_RATE:.1%}")
                     q["retired_at"] = now
                     retired.append(q["label"])
                     retired_this_round += 1
@@ -516,7 +521,8 @@ def update_source_quality(context, stages):
     state["updated"] = now
     policy = state.setdefault("policy", {})
     policy.update({
-        "verify_retire_rounds": SOURCE_VERIFY_RETIRE_ROUNDS,
+        "low_verify_rounds": SOURCE_LOW_VERIFY_ROUNDS,
+        "min_verify_rate": SOURCE_MIN_VERIFY_RATE,
         "min_verify_sample": SOURCE_MIN_VERIFY_SAMPLE,
         "max_new_retire_per_run": SOURCE_MAX_RETIRE_PER_RUN,
     })

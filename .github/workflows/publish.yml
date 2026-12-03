@@ -98,8 +98,7 @@ jobs:
           if [ "$NEED" = "1" ]; then
             echo "自己拉源"
             MIN_NODES=50 SOURCE_LIMIT=5000 \
-              SOURCE_RETIRE_ENABLED=1 SOURCE_RETIRE_ROUNDS=3 \
-              SOURCE_MAX_RETIRE_PER_RUN=2 python fetch_subscriptions.py
+              SOURCE_RETIRE_ENABLED=1 python fetch_subscriptions.py
             cp all_nodes.yaml candidates.yaml
           fi
 
@@ -130,7 +129,8 @@ jobs:
           CN_MAX_LOSS: 34
           CN_MAX_MS: 400
           GLOBALPING_TOKEN: ${{ secrets.GLOBALPING_TOKEN }}
-          SOURCE_VERIFY_RETIRE_ROUNDS: 3
+          SOURCE_LOW_VERIFY_ROUNDS: 3
+          SOURCE_MIN_VERIFY_RATE: 0.01
           SOURCE_MIN_VERIFY_SAMPLE: 25
           SOURCE_MAX_RETIRE_PER_RUN: 2
           PYTHONUNBUFFERED: 1

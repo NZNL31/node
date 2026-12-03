@@ -206,16 +206,19 @@ quality_context = {
     "sources": {"source-a": {"label": "acme/repo/a.txt", "url": raw_a}},
     "nodes": {fs.node_digest(n): ["source-a"] for n in quality_nodes},
 }
-old_rounds = st.SOURCE_VERIFY_RETIRE_ROUNDS
+old_rounds = st.SOURCE_LOW_VERIFY_ROUNDS
 old_sample = st.SOURCE_MIN_VERIFY_SAMPLE
-st.SOURCE_VERIFY_RETIRE_ROUNDS = 2
+old_rate = st.SOURCE_MIN_VERIFY_RATE
+st.SOURCE_LOW_VERIFY_ROUNDS = 2
 st.SOURCE_MIN_VERIFY_SAMPLE = 1
+st.SOURCE_MIN_VERIFY_RATE = 0.01
 try:
     st.update_source_quality(quality_context, {"candidates": quality_nodes})
     st.update_source_quality(quality_context, {"candidates": quality_nodes})
 finally:
-    st.SOURCE_VERIFY_RETIRE_ROUNDS = old_rounds
+    st.SOURCE_LOW_VERIFY_ROUNDS = old_rounds
     st.SOURCE_MIN_VERIFY_SAMPLE = old_sample
+    st.SOURCE_MIN_VERIFY_RATE = old_rate
 quality_text = open(st.SOURCE_QUALITY_FILE, encoding="utf-8").read()
 assert "do-not-write-this" not in quality_text
 assert '"status": "disabled"' in quality_text, quality_text
