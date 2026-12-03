@@ -1,11 +1,7 @@
 {
  "policy": {
-  "max_new_retire_per_run": 2,
-  "min_verify_sample": 25,
   "retire_enabled": true,
-  "retire_rounds": 3,
-  "verified_rounds_env": "SOURCE_VERIFY_RETIRE_ROUNDS",
-  "verify_retire_rounds": 3
+  "retire_signal": "204/STUN yield updated by speed_test.py"
  },
  "schema": 1,
  "sources": {
@@ -13,9 +9,9 @@
    "history": {
     "last_protocol_ok": 143,
     "last_unique_added": 12,
-    "last_unique_at": 1796331528,
+    "last_unique_at": 1796331964,
     "last_verified_at": 1796331875,
-    "successful_fetches": 1,
+    "successful_fetches": 2,
     "zero_unique_rounds": 0,
     "zero_verified_rounds": 0
    },
@@ -23,6 +19,7 @@
    "last_fetch": {
     "candidate_nodes": 192,
     "complete": 200,
+    "exclusive_nodes": 12,
     "global_added": 12,
     "kind": "URI 列表",
     "local_degraded": 0,
@@ -30,7 +27,7 @@
     "sampled": 200,
     "status": "ok",
     "unique": 200,
-    "updated": 1796331528,
+    "updated": 1796331964,
     "valid": 200
    },
    "last_probe": {
@@ -52,25 +49,26 @@
   "165d2e684db8d7b8": {
    "history": {
     "last_protocol_ok": 400,
-    "last_unique_added": 2907,
-    "last_unique_at": 1796331528,
+    "last_unique_added": 2908,
+    "last_unique_at": 1796331964,
     "last_verified_at": 1796331875,
-    "successful_fetches": 1,
+    "successful_fetches": 2,
     "zero_unique_rounds": 0,
     "zero_verified_rounds": 0
    },
    "label": "barry-far/V2ray-config/All_Configs_Sub.txt",
    "last_fetch": {
-    "candidate_nodes": 3316,
+    "candidate_nodes": 3317,
     "complete": 7732,
-    "global_added": 2907,
+    "exclusive_nodes": 2908,
+    "global_added": 2908,
     "kind": "URI 列表",
     "local_degraded": 601,
     "parsed": 8492,
     "sampled": 4088,
     "status": "ok",
     "unique": 4088,
-    "updated": 1796331528,
+    "updated": 1796331964,
     "valid": 8333
    },
    "last_probe": {
@@ -91,9 +89,9 @@
   },
   "26b6f6997e4cfdbc": {
    "history": {
-    "last_unique_added": 14,
-    "last_unique_at": 1796331528,
-    "successful_fetches": 1,
+    "last_unique_added": 15,
+    "last_unique_at": 1796331964,
+    "successful_fetches": 2,
     "zero_unique_rounds": 0,
     "zero_verified_rounds": 0
    },
@@ -101,14 +99,15 @@
    "last_fetch": {
     "candidate_nodes": 15,
     "complete": 15,
-    "global_added": 14,
+    "exclusive_nodes": 15,
+    "global_added": 15,
     "kind": "URI 列表",
     "local_degraded": 3,
     "parsed": 18,
     "sampled": 15,
     "status": "ok",
     "unique": 15,
-    "updated": 1796331528,
+    "updated": 1796331964,
     "valid": 18
    },
    "last_probe": {
@@ -131,14 +130,15 @@
    "history": {
     "last_protocol_ok": 33,
     "last_verified_at": 1796331875,
-    "successful_fetches": 1,
-    "zero_unique_rounds": 1,
+    "successful_fetches": 2,
+    "zero_unique_rounds": 2,
     "zero_verified_rounds": 0
    },
    "label": "0xRadikal/Free-v2ray-Configs/top100.txt",
    "last_fetch": {
-    "candidate_nodes": 41,
+    "candidate_nodes": 42,
     "complete": 81,
+    "exclusive_nodes": 0,
     "global_added": 0,
     "kind": "URI 列表",
     "local_degraded": 19,
@@ -146,7 +146,7 @@
     "sampled": 50,
     "status": "ok",
     "unique": 50,
-    "updated": 1796331528,
+    "updated": 1796331964,
     "valid": 100
    },
    "last_probe": {
@@ -198,23 +198,26 @@
     "representable": 99,
     "updated": 1796331875
    },
-   "status": "active",
+   "retire_reason": "已从 subscriptions.json 移除",
+   "retired_at": 1796331964,
+   "status": "disabled",
    "url": "https://raw.githubusercontent.com/morpheusadam/v2ray-config/main/subs/bundles/mini.txt"
   },
   "4f51d7367a7406c3": {
    "history": {
     "last_protocol_ok": 91,
     "last_unique_added": 222,
-    "last_unique_at": 1796331528,
+    "last_unique_at": 1796331964,
     "last_verified_at": 1796331875,
-    "successful_fetches": 1,
+    "successful_fetches": 2,
     "zero_unique_rounds": 0,
     "zero_verified_rounds": 0
    },
    "label": "kooker/FreeSubsCheck/kooker.jp.txt",
    "last_fetch": {
-    "candidate_nodes": 443,
+    "candidate_nodes": 445,
     "complete": 548,
+    "exclusive_nodes": 222,
     "global_added": 222,
     "kind": "URI 列表",
     "local_degraded": 0,
@@ -222,7 +225,7 @@
     "sampled": 548,
     "status": "ok",
     "unique": 548,
-    "updated": 1796331528,
+    "updated": 1796331964,
     "valid": 548
    },
    "last_probe": {
@@ -278,31 +281,34 @@
     "representable": 1807,
     "updated": 1796331875
    },
-   "status": "active",
+   "retire_reason": "已从 subscriptions.json 移除",
+   "retired_at": 1796331964,
+   "status": "disabled",
    "url": "https://raw.githubusercontent.com/morpheusadam/v2ray-config/main/subs/bundles/best.txt"
   },
   "6c957cd615bbc514": {
    "history": {
     "last_protocol_ok": 481,
-    "last_unique_added": 561,
-    "last_unique_at": 1796331528,
+    "last_unique_added": 562,
+    "last_unique_at": 1796331964,
     "last_verified_at": 1796331875,
-    "successful_fetches": 1,
+    "successful_fetches": 2,
     "zero_unique_rounds": 0,
     "zero_verified_rounds": 0
    },
    "label": "0xRadikal/Free-v2ray-Configs/verified/configs_base64.txt",
    "last_fetch": {
-    "candidate_nodes": 625,
+    "candidate_nodes": 626,
     "complete": 923,
-    "global_added": 561,
+    "exclusive_nodes": 562,
+    "global_added": 562,
     "kind": "URI 列表",
     "local_degraded": 66,
     "parsed": 992,
     "sampled": 697,
     "status": "ok",
     "unique": 697,
-    "updated": 1796331528,
+    "updated": 1796331964,
     "valid": 989
    },
    "last_probe": {
@@ -325,9 +331,9 @@
    "history": {
     "last_protocol_ok": 75,
     "last_unique_added": 125,
-    "last_unique_at": 1796331528,
+    "last_unique_at": 1796331964,
     "last_verified_at": 1796331875,
-    "successful_fetches": 1,
+    "successful_fetches": 2,
     "zero_unique_rounds": 0,
     "zero_verified_rounds": 0
    },
@@ -335,6 +341,7 @@
    "last_fetch": {
     "candidate_nodes": 225,
     "complete": 301,
+    "exclusive_nodes": 125,
     "global_added": 125,
     "kind": "URI 列表",
     "local_degraded": 11,
@@ -342,7 +349,7 @@
     "sampled": 238,
     "status": "ok",
     "unique": 238,
-    "updated": 1796331528,
+    "updated": 1796331964,
     "valid": 312
    },
    "last_probe": {
@@ -364,10 +371,10 @@
   "d5d88452f7cb23eb": {
    "history": {
     "last_protocol_ok": 90,
-    "last_unique_added": 25,
-    "last_unique_at": 1796331528,
+    "last_unique_added": 26,
+    "last_unique_at": 1796331964,
     "last_verified_at": 1796331875,
-    "successful_fetches": 1,
+    "successful_fetches": 2,
     "zero_unique_rounds": 0,
     "zero_verified_rounds": 0
    },
@@ -375,14 +382,15 @@
    "last_fetch": {
     "candidate_nodes": 246,
     "complete": 357,
-    "global_added": 25,
+    "exclusive_nodes": 26,
+    "global_added": 26,
     "kind": "URI 列表",
     "local_degraded": 13,
     "parsed": 385,
     "sampled": 334,
     "status": "ok",
     "unique": 334,
-    "updated": 1796331528,
+    "updated": 1796331964,
     "valid": 370
    },
    "last_probe": {
@@ -404,25 +412,26 @@
   "e04d53b2144c7bd8": {
    "history": {
     "last_protocol_ok": 53,
-    "last_unique_added": 1945,
-    "last_unique_at": 1796331528,
+    "last_unique_added": 2022,
+    "last_unique_at": 1796331964,
     "last_verified_at": 1796331875,
-    "successful_fetches": 1,
+    "successful_fetches": 2,
     "zero_unique_rounds": 0,
     "zero_verified_rounds": 0
    },
    "label": "anaer/Sub/clash.yaml",
    "last_fetch": {
-    "candidate_nodes": 1967,
+    "candidate_nodes": 2040,
     "complete": 2110,
-    "global_added": 1945,
+    "exclusive_nodes": 2022,
+    "global_added": 2022,
     "kind": "Clash YAML",
     "local_degraded": 3,
     "parsed": 2125,
     "sampled": 2109,
     "status": "ok",
     "unique": 2109,
-    "updated": 1796331528,
+    "updated": 1796331964,
     "valid": 2113
    },
    "last_probe": {
@@ -445,14 +454,15 @@
    "history": {
     "last_protocol_ok": 81,
     "last_verified_at": 1796331875,
-    "successful_fetches": 1,
-    "zero_unique_rounds": 1,
+    "successful_fetches": 2,
+    "zero_unique_rounds": 2,
     "zero_verified_rounds": 0
    },
    "label": "peasoft/NoMoreWalls/list.txt",
    "last_fetch": {
     "candidate_nodes": 209,
     "complete": 304,
+    "exclusive_nodes": 0,
     "global_added": 0,
     "kind": "URI 列表",
     "local_degraded": 2,
@@ -460,7 +470,7 @@
     "sampled": 299,
     "status": "ok",
     "unique": 299,
-    "updated": 1796331528,
+    "updated": 1796331964,
     "valid": 306
    },
    "last_probe": {
@@ -482,25 +492,26 @@
   "f8355e40d0005b90": {
    "history": {
     "last_protocol_ok": 81,
-    "last_unique_added": 224,
-    "last_unique_at": 1796331528,
+    "last_unique_added": 226,
+    "last_unique_at": 1796331964,
     "last_verified_at": 1796331875,
-    "successful_fetches": 1,
+    "successful_fetches": 2,
     "zero_unique_rounds": 0,
     "zero_verified_rounds": 0
    },
    "label": "chengaopan/AutoMergePublicNodes/list.txt",
    "last_fetch": {
-    "candidate_nodes": 224,
+    "candidate_nodes": 226,
     "complete": 326,
-    "global_added": 224,
+    "exclusive_nodes": 226,
+    "global_added": 226,
     "kind": "URI 列表",
     "local_degraded": 2,
     "parsed": 341,
     "sampled": 322,
     "status": "ok",
     "unique": 322,
-    "updated": 1796331528,
+    "updated": 1796331964,
     "valid": 328
    },
    "last_probe": {
@@ -520,5 +531,5 @@
    "url": "https://raw.githubusercontent.com/chengaopan/AutoMergePublicNodes/refs/heads/master/list.txt"
   }
  },
- "updated": 1796331875
+ "updated": 1796331964
 }
