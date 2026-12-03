@@ -134,6 +134,7 @@ CN_PING_CONCURRENCY = int(os.environ.get("CN_PING_CONCURRENCY", 10))
 CN_PING_TIMEOUT = float(os.environ.get("CN_PING_TIMEOUT", 120))
 CN_MIN_REACHABLE = int(os.environ.get("CN_MIN_REACHABLE", 2))
 CN_MAX_LOSS = float(os.environ.get("CN_MAX_LOSS", 34))
+CN_MAX_MS = float(os.environ.get("CN_MAX_MS", 400))
 # 非香港探测点（jp1/sg1/vn1）测出来的延迟加多少偏移再参与排序。
 # 它们离国内更远，直接和香港数值混排会低估香港节点的优势。
 HK_NONHK_PENALTY_MS = float(os.environ.get("HK_NONHK_PENALTY_MS", 30))
@@ -1393,6 +1394,15 @@ def write_subset(nodes, path):
     return len(uris)
 
 
+def cn_quality_ok(entry):
+    """大陆精选门槛：至少两网可连、平均丢包合格、RTT 不超过 400ms。"""
+    if not entry or entry.get("ms") is None:
+        return False
+    return (int(entry.get("reachable") or 0) >= CN_MIN_REACHABLE
+            and float(entry.get("loss") or 0) <= CN_MAX_LOSS
+            and float(entry.get("ms") or 0) <= CN_MAX_MS)
+
+
 # ------------------------------------------------------------------ 主流程
 
 def main():
@@ -1616,11 +1626,7 @@ def main():
     cn_qualified = []
     for n in best:
         e = cn.get(node_key(n))
-        if not e or e.get("ms") is None:
-            continue
-        if int(e.get("reachable") or 0) < CN_MIN_REACHABLE:
-            continue
-        if float(e.get("loss") or 0) > CN_MAX_LOSS:
+        if not cn_quality_ok(e):
             continue
         cn_qualified.append(n)
     write_subset(cn_qualified, CN_FILE)

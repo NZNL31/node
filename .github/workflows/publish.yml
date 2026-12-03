@@ -122,6 +122,7 @@ jobs:
           GLOBALPING_POLL_INTERVAL: 1.5
           CN_MIN_REACHABLE: 2
           CN_MAX_LOSS: 34
+          CN_MAX_MS: 400
           GLOBALPING_TOKEN: ${{ secrets.GLOBALPING_TOKEN }}
           PYTHONUNBUFFERED: 1
         run: |

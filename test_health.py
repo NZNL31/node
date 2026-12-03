@@ -221,6 +221,9 @@ cn_quality = {
 }
 out = st.select_nodes(nodes, {}, {}, 10, cn=cn_quality)
 assert out[0]["server"] == "9.9.9.9", out
+assert st.cn_quality_ok(cn_quality["9.9.9.9:443"])
+assert not st.cn_quality_ok({"ms": 430.0, "loss": 0.0,
+                             "reachable": 3, "attempted": 3})
 
 # 大陆三网都明确连不上时，必须排在“没测过”之后，并标成超时
 nodes = [{"name": "cn-timeout", "type": "vless", "server": "7.7.7.7", "port": 443},
