@@ -70,6 +70,8 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 
 import yaml
 
+import cn_latency
+
 ALL_NODES_FILE = "all_nodes.yaml"
 # CI 每轮把「解析 + 去重后的候选池」提交成 candidates.yaml，服务器优先消费它；
 # 没有或过期时再自己跑 fetch_subscriptions.py 生成 all_nodes.yaml。
@@ -122,6 +124,12 @@ TCP_PREFILTER_CONCURRENCY = int(os.environ.get("TCP_PREFILTER_CONCURRENCY", 256)
 TCP_PREFILTER_TIMEOUT = float(os.environ.get("TCP_PREFILTER_TIMEOUT", 1.5))
 TCP_PREFILTER_RETRIES = int(os.environ.get("TCP_PREFILTER_RETRIES", 1))
 TCP_PREFILTER_MIN_ALIVE = int(os.environ.get("TCP_PREFILTER_MIN_ALIVE", 5))
+# Globalping 只负责给已通过 204/STUN 的节点补一份中国大陆 eyeball 网络延迟先验。
+CN_PING = os.environ.get("CN_PING", "0") == "1"
+CN_PING_TARGETS = int(os.environ.get("CN_PING_TARGETS", 40))
+CN_PING_PROBES = int(os.environ.get("CN_PING_PROBES", 3))
+CN_PING_CONCURRENCY = int(os.environ.get("CN_PING_CONCURRENCY", 6))
+CN_PING_TIMEOUT = float(os.environ.get("CN_PING_TIMEOUT", 45))
 # 非香港探测点（jp1/sg1/vn1）测出来的延迟加多少偏移再参与排序。
 # 它们离国内更远，直接和香港数值混排会低估香港节点的优势。
 HK_NONHK_PENALTY_MS = float(os.environ.get("HK_NONHK_PENALTY_MS", 30))
@@ -1206,22 +1214,24 @@ def probe_all(nodes, label="测速"):
     return out
 
 
-def select_nodes(nodes, delays, hk, max_output):
+def select_nodes(nodes, delays, hk, max_output, cn=None):
     """
     选取并排序，不按延迟淘汰。
 
     nodes     : 全部节点（可能含少量 sing-box 表达不了、因而没探活的节点）
     delays    : {id(node): 延迟}，CI（美国）探活的节点
     hk        : {"server:port": {"ms": 毫秒或 None}}，香港探测点的结果
+    cn        : {"server:port": {"ms": ...}}，中国大陆 Globalping 探测结果
     max_output: 输出上限。节点数没超上限时全部输出，只有超了才按协议配额裁剪。
 
     排序规则：按协议分块，国内可达率高的协议排前面（vless/trojan/hysteria2/tuic
     → vmess → ss → ssr）；块内依次是：
 
-      1. 香港测得通的（按香港延迟升序）—— 最接近国内真实体验
-      2. 香港没测过、但 CI 探活的（按 CI 延迟升序）
-      3. 两边都没数据的
-      4. 香港明确连不上的 —— 大概率是死节点，垫底
+      1. 中国大陆探针测得通的（按 mainland RTT 升序）
+      2. 香港测得通的（按香港延迟升序）
+      3. 香港没测过、但 CI 探活的（按 CI 延迟升序）
+      4. 两边都没数据的
+      5. 香港明确连不上的 —— 大概率是死节点，垫底
 
     为什么以香港数据优先：香港离中国近，它测出的 RTT 加 30ms 左右就是国内用户
     的实际体验；CI 在美国，测出来的值基本只能说明「节点活着」。但它测不出墙，
@@ -1232,6 +1242,12 @@ def select_nodes(nodes, delays, hk, max_output):
         by_type.setdefault(n.get("type", "?"), []).append(n)
 
     now = time.time()
+
+    def cn_result(n):
+        e = (cn or {}).get(node_key(n))
+        if not e or e.get("ms") is None:
+            return None
+        return e
 
     def hk_fresh(n):
         """
@@ -1256,16 +1272,20 @@ def select_nodes(nodes, delays, hk, max_output):
         return 0 if c in ASIA_COUNTRIES else 1
 
     def sort_key(n):
+        mainland = cn_result(n)
+        if mainland:
+            return (0, geo_rank(n), float(mainland["ms"]),
+                    float(mainland.get("loss") or 0))
         e = None if is_cdn_fronted(n, _GEO) else hk_fresh(n)
         if e:
             ms = e.get("ms")
             if ms is not None:
-                return (0, geo_rank(n), hk_sort_ms(e))
-            return (3, 1, 0)                  # 探测点连不上 → 垫底
+                return (1, geo_rank(n), hk_sort_ms(e), 0)
+            return (4, 1, 0, 0)               # 探测点连不上 → 垫底
         d = delays.get(id(n))
         if d:
-            return (1, geo_rank(n), d)
-        return (2, geo_rank(n), 0)
+            return (2, geo_rank(n), d, 0)
+        return (3, geo_rank(n), 0, 0)
 
     for t, lst in by_type.items():
         lst.sort(key=sort_key)
@@ -1309,10 +1329,14 @@ def select_nodes(nodes, delays, hk, max_output):
     out = []
     for _, node in chosen:
         cdn = is_cdn_fronted(node, _GEO)
+        mainland = cn_result(node)
         e = None if cdn else hk_fresh(node)
         d = delays.get(id(node))
         node = dict(node)
-        if cdn:
+        if mainland:
+            node["name"] = (f"{node['name']} [CN {mainland['ms']:g}ms"
+                            f" loss {mainland.get('loss', 0):g}%]")
+        elif cdn:
             # CDN/anycast 前置：探测点连到的是就近边缘，延迟不是到源站的路径，不标数值
             node["name"] = f"{node['name']} [CDN]"
         elif e and e.get("ms") is not None:
@@ -1555,7 +1579,17 @@ def main():
     except Exception as e:
         print(f"[警告] 写 {ASIA_FILE} 失败: {e}")
     delays = {id(n): d for d, n in results}
-    best = select_nodes(publishable, delays, hk, MAX_OUTPUT)
+    cn = {}
+    if CN_PING and publishable:
+        target_count = min(CN_PING_TARGETS, MAX_OUTPUT, len(publishable))
+        preliminary = select_nodes(publishable, delays, hk, target_count)
+        try:
+            cn = cn_latency.probe_cn_latency(
+                preliminary, target_limit=target_count, probes=CN_PING_PROBES,
+                concurrency=CN_PING_CONCURRENCY, timeout=CN_PING_TIMEOUT)
+        except Exception as e:
+            print(f"[警告] 中国大陆延迟探测失败，继续使用现有排序: {e}")
+    best = select_nodes(publishable, delays, hk, MAX_OUTPUT, cn=cn)
 
     # 落一份状态快照（不参与任何判断，只用于观测）
     try:
@@ -1575,6 +1609,7 @@ def main():
                 "hk_fresh": len(fresh_hk),
                 "hk_fresh_alive": len(hk_alive),
                 "publishable": len(publishable),
+                "cn_ping_nodes": len(cn),
                 "proxied_via": PROBE_VIA or None,
                 "geo_known": len(_GEO),
                 "asia_nodes": sum(1 for n in best if geo_country(n, _GEO) in ASIA_COUNTRIES),
@@ -1583,11 +1618,13 @@ def main():
     except Exception as e:
         print(f"[警告] 写 {STATUS_FILE} 失败: {e}")
 
-    dist, stat = {}, {"HK": 0, "HK超时": 0, "本机": 0, "无数据": 0}
+    dist, stat = {}, {"CN": 0, "HK": 0, "HK超时": 0, "本机": 0, "无数据": 0}
     for n in best:
         dist[n["type"]] = dist.get(n["type"], 0) + 1
         name = n["name"]
-        if name.endswith("超时]") and ("[HK " in name or "[JP " in name or "[SG " in name or "[VN " in name):
+        if "[CN " in name:
+            stat["CN"] += 1
+        elif name.endswith("超时]") and ("[HK " in name or "[JP " in name or "[SG " in name or "[VN " in name):
             stat["HK超时"] += 1
         elif any(t in name for t in ("[HK ", "[JP ", "[SG ", "[VN ")):
             stat["HK"] += 1
@@ -1597,7 +1634,7 @@ def main():
             stat["无数据"] += 1
     print(f"输出 {len(best)} 个节点（不按延迟淘汰，只按协议排序）")
     print(f"  类型分布: {dist}")
-    print(f"  香港测得 {stat['HK']} 个，香港超时 {stat['HK超时']} 个，"
+    print(f"  中国大陆测得 {stat['CN']} 个，香港测得 {stat['HK']} 个，香港超时 {stat['HK超时']} 个，"
           f"本机探活 {stat['本机']} 个，无数据 {stat['无数据']} 个")
     if hk:
         print(f"  香港缓存 {len(hk)} 条（由 hk_probe.py 分轮积累）")

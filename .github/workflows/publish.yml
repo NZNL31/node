@@ -109,11 +109,17 @@ jobs:
           HK_ONLY: ${{ inputs.hk_only || '0' }}
           PROBE_CONCURRENCY: 64
           TCP_PREFILTER: 1
-          TCP_PREFILTER_CONCURRENCY: 256
+          TCP_PREFILTER_CONCURRENCY: 512
           TCP_PREFILTER_TIMEOUT: 1.5
           TCP_PREFILTER_RETRIES: 1
-          VERIFY_SLOTS: 48
+          VERIFY_SLOTS: 96
           VERIFY_TIMEOUT: 8
+          CN_PING: 1
+          CN_PING_TARGETS: 40
+          CN_PING_PROBES: 3
+          CN_PING_CONCURRENCY: 6
+          CN_PING_TIMEOUT: 45
+          GLOBALPING_TOKEN: ${{ secrets.GLOBALPING_TOKEN }}
           PYTHONUNBUFFERED: 1
         run: |
           # max_probe=0 表示不限制：给一个足够大的值，交回脚本自己判断
@@ -151,13 +157,13 @@ jobs:
 
       - name: 提交并推送
         run: |
-          git add v2.txt v2_hk.txt v2_asia.txt geo.json hk_latency.json node_health.json publishable.json status.json 2>/dev/null || true
+          git add v2.txt v2_hk.txt v2_asia.txt geo.json hk_latency.json cn_latency.json node_health.json publishable.json status.json 2>/dev/null || true
           if git diff --cached --quiet; then
             echo "没有变化，跳过提交"
             exit 0
           fi
           for i in 1 2 3 4; do
-            git add v2.txt v2_hk.txt v2_asia.txt geo.json hk_latency.json node_health.json publishable.json status.json 2>/dev/null || true
+            git add v2.txt v2_hk.txt v2_asia.txt geo.json hk_latency.json cn_latency.json node_health.json publishable.json status.json 2>/dev/null || true
             git commit -q -m "chore: 更新订阅 $(date -u '+%Y-%m-%d %H:%M UTC')" || true
             if git push -q origin HEAD:main; then
               echo "推送成功（第 $i 次）"

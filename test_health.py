@@ -3,6 +3,7 @@
 import os, sys, json
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import speed_test as st
+import cn_latency as cnl
 
 def node(server, port, name=None):
     return {"name": name or f"{server}:{port}", "server": server, "port": port, "type": "vless"}
@@ -150,5 +151,21 @@ names = {n["server"]: n["name"] for n in out}
 assert "[CDN]" in names["2.2.2.2"], names       # CDN 不标 2.2ms 这种假延迟
 assert "[HK 40ms]" in names["1.1.1.1"], names
 st._GEO = {}
+
+# 中国大陆 Globalping 结果优先于境外 CI 延迟，但标签必须明确来源
+sample = cnl.summarize_measurement({"results": [
+    {"probe": {"city": "Beijing", "network": "China Mobile", "asn": 9808},
+     "result": {"stats": {"avg": 28.0, "loss": 0, "rcv": 3}}},
+    {"probe": {"city": "Guangzhou", "network": "China Telecom", "asn": 4134},
+     "result": {"stats": {"avg": 40.0, "loss": 10, "rcv": 3}}},
+]})
+assert sample["ms"] == 34.0 and sample["loss"] == 5.0, sample
+
+nodes = [{"name": "us-fast", "type": "vless", "server": "9.9.9.9", "port": 443},
+         {"name": "cn-good", "type": "vless", "server": "1.1.1.1", "port": 443}]
+cn_delays = {"1.1.1.1:443": {"ms": 12.0, "loss": 0, "updated": __import__("time").time()}}
+out = st.select_nodes(nodes, {id(nodes[0]): 5}, {}, 10, cn=cn_delays)
+assert out[0]["server"] == "1.1.1.1", out
+assert "[CN 12ms loss 0%]" in out[0]["name"], out[0]["name"]
 
 print("\n全部断言通过")
