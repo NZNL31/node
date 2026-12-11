@@ -1,5 +1,9 @@
 {
  "policy": {
+  "low_verify_rounds": 3,
+  "max_new_retire_per_run": 2,
+  "min_verify_rate": 0.01,
+  "min_verify_sample": 25,
   "retire_enabled": true,
   "retire_signal": "204/STUN yield updated by speed_test.py"
  },
@@ -7,10 +11,10 @@
  "sources": {
   "0bfd5f63f74f18a1": {
    "history": {
-    "last_protocol_ok": 141,
+    "last_protocol_ok": 136,
     "last_unique_added": 36,
     "last_unique_at": 1796787462,
-    "last_verified_at": 1796892215,
+    "last_verified_at": 1796983145,
     "low_verified_rounds": 0,
     "successful_fetches": 11,
     "zero_unique_rounds": 3,
@@ -32,27 +36,27 @@
     "valid": 200
    },
    "last_probe": {
-    "candidates": 198,
+    "candidates": 160,
     "client_hk": 8,
     "client_verified": 10,
-    "cn_qualified": 2,
-    "hk_alive": 2,
-    "pool_published": 141,
-    "probe_attempted": 183,
-    "protocol_ok": 141,
-    "protocol_rate": 0.7121,
-    "representable": 198,
-    "updated": 1796892215
+    "cn_qualified": 5,
+    "hk_alive": 0,
+    "pool_published": 136,
+    "probe_attempted": 150,
+    "protocol_ok": 136,
+    "protocol_rate": 0.85,
+    "representable": 159,
+    "updated": 1796983145
    },
    "status": "active",
    "url": "https://raw.githubusercontent.com/mahdibland/ShadowsocksAggregator/master/Eternity.txt"
   },
   "165d2e684db8d7b8": {
    "history": {
-    "last_protocol_ok": 448,
+    "last_protocol_ok": 373,
     "last_unique_added": 2709,
     "last_unique_at": 1796967657,
-    "last_verified_at": 1796892215,
+    "last_verified_at": 1796983145,
     "low_verified_rounds": 0,
     "successful_fetches": 11,
     "zero_unique_rounds": 0,
@@ -74,17 +78,17 @@
     "valid": 8646
    },
    "last_probe": {
-    "candidates": 3941,
+    "candidates": 3134,
     "client_hk": 8,
-    "client_verified": 13,
-    "cn_qualified": 4,
-    "hk_alive": 65,
-    "pool_published": 448,
-    "probe_attempted": 2164,
-    "protocol_ok": 448,
-    "protocol_rate": 0.1137,
-    "representable": 3622,
-    "updated": 1796892215
+    "client_verified": 12,
+    "cn_qualified": 6,
+    "hk_alive": 40,
+    "pool_published": 373,
+    "probe_attempted": 1614,
+    "protocol_ok": 373,
+    "protocol_rate": 0.119,
+    "representable": 2859,
+    "updated": 1796983145
    },
    "status": "active",
    "url": "https://raw.githubusercontent.com/barry-far/V2ray-config/main/All_Configs_Sub.txt"
@@ -124,17 +128,17 @@
     "protocol_ok": 0,
     "protocol_rate": 0.0,
     "representable": 15,
-    "updated": 1796892215
+    "updated": 1796983145
    },
    "status": "active",
    "url": "https://raw.githubusercontent.com/dalazhi/v2ray/main/v2ray%E8%AE%A2%E9%98%85"
   },
   "2a0e66e19bd92d60": {
    "history": {
-    "last_protocol_ok": 35,
+    "last_protocol_ok": 25,
     "last_unique_added": 1,
     "last_unique_at": 1796752808,
-    "last_verified_at": 1796892215,
+    "last_verified_at": 1796983145,
     "low_verified_rounds": 0,
     "successful_fetches": 11,
     "zero_unique_rounds": 4,
@@ -156,17 +160,17 @@
     "valid": 100
    },
    "last_probe": {
-    "candidates": 50,
+    "candidates": 34,
     "client_hk": 0,
-    "client_verified": 0,
+    "client_verified": 1,
     "cn_qualified": 0,
-    "hk_alive": 3,
-    "pool_published": 35,
-    "probe_attempted": 50,
-    "protocol_ok": 35,
-    "protocol_rate": 0.7,
-    "representable": 50,
-    "updated": 1796892215
+    "hk_alive": 2,
+    "pool_published": 25,
+    "probe_attempted": 34,
+    "protocol_ok": 25,
+    "protocol_rate": 0.7353,
+    "representable": 34,
+    "updated": 1796983145
    },
    "status": "active",
    "url": "https://raw.githubusercontent.com/0xRadikal/Free-v2ray-Configs/main/top100.txt"
@@ -211,10 +215,10 @@
   },
   "4f51d7367a7406c3": {
    "history": {
-    "last_protocol_ok": 103,
+    "last_protocol_ok": 97,
     "last_unique_added": 227,
     "last_unique_at": 1796967657,
-    "last_verified_at": 1796892215,
+    "last_verified_at": 1796983145,
     "low_verified_rounds": 0,
     "successful_fetches": 11,
     "zero_unique_rounds": 0,
@@ -236,17 +240,17 @@
     "valid": 514
    },
    "last_probe": {
-    "candidates": 457,
-    "client_hk": 7,
+    "candidates": 429,
+    "client_hk": 8,
     "client_verified": 13,
-    "cn_qualified": 3,
-    "hk_alive": 13,
-    "pool_published": 103,
-    "probe_attempted": 306,
-    "protocol_ok": 103,
-    "protocol_rate": 0.2254,
-    "representable": 444,
-    "updated": 1796892215
+    "cn_qualified": 7,
+    "hk_alive": 10,
+    "pool_published": 97,
+    "probe_attempted": 280,
+    "protocol_ok": 97,
+    "protocol_rate": 0.2261,
+    "representable": 420,
+    "updated": 1796983145
    },
    "status": "active",
    "url": "https://raw.githubusercontent.com/kooker/FreeSubsCheck/main/kooker.jp.txt"
@@ -295,10 +299,10 @@
   },
   "6c957cd615bbc514": {
    "history": {
-    "last_protocol_ok": 475,
+    "last_protocol_ok": 441,
     "last_unique_added": 584,
     "last_unique_at": 1796967657,
-    "last_verified_at": 1796892215,
+    "last_verified_at": 1796983145,
     "low_verified_rounds": 0,
     "successful_fetches": 11,
     "zero_unique_rounds": 0,
@@ -320,27 +324,27 @@
     "valid": 1067
    },
    "last_probe": {
-    "candidates": 699,
+    "candidates": 663,
     "client_hk": 8,
-    "client_verified": 16,
-    "cn_qualified": 5,
-    "hk_alive": 66,
-    "pool_published": 475,
-    "probe_attempted": 650,
-    "protocol_ok": 475,
-    "protocol_rate": 0.6795,
-    "representable": 674,
-    "updated": 1796892215
+    "client_verified": 14,
+    "cn_qualified": 7,
+    "hk_alive": 61,
+    "pool_published": 441,
+    "probe_attempted": 620,
+    "protocol_ok": 441,
+    "protocol_rate": 0.6652,
+    "representable": 633,
+    "updated": 1796983145
    },
    "status": "active",
    "url": "https://raw.githubusercontent.com/0xRadikal/Free-v2ray-Configs/main/verified/configs_base64.txt"
   },
   "7168bffa99818380": {
    "history": {
-    "last_protocol_ok": 34,
+    "last_protocol_ok": 48,
     "last_unique_added": 115,
     "last_unique_at": 1796967657,
-    "last_verified_at": 1796892215,
+    "last_verified_at": 1796983145,
     "low_verified_rounds": 0,
     "successful_fetches": 11,
     "zero_unique_rounds": 0,
@@ -362,27 +366,27 @@
     "valid": 181
    },
    "last_probe": {
-    "candidates": 124,
+    "candidates": 151,
     "client_hk": 0,
-    "client_verified": 5,
-    "cn_qualified": 1,
-    "hk_alive": 6,
-    "pool_published": 34,
-    "probe_attempted": 106,
-    "protocol_ok": 34,
-    "protocol_rate": 0.2742,
-    "representable": 124,
-    "updated": 1796892215
+    "client_verified": 4,
+    "cn_qualified": 2,
+    "hk_alive": 11,
+    "pool_published": 48,
+    "probe_attempted": 145,
+    "protocol_ok": 48,
+    "protocol_rate": 0.3179,
+    "representable": 151,
+    "updated": 1796983145
    },
    "status": "active",
    "url": "https://raw.githubusercontent.com/free18/v2ray/refs/heads/main/v.txt"
   },
   "d5d88452f7cb23eb": {
    "history": {
-    "last_protocol_ok": 94,
+    "last_protocol_ok": 13,
     "last_unique_added": 39,
     "last_unique_at": 1796967657,
-    "last_verified_at": 1796892215,
+    "last_verified_at": 1796983145,
     "low_verified_rounds": 0,
     "successful_fetches": 11,
     "zero_unique_rounds": 0,
@@ -404,28 +408,28 @@
     "valid": 60
    },
    "last_probe": {
-    "candidates": 264,
-    "client_hk": 7,
-    "client_verified": 12,
+    "candidates": 53,
+    "client_hk": 4,
+    "client_verified": 6,
     "cn_qualified": 3,
-    "hk_alive": 8,
-    "pool_published": 94,
-    "probe_attempted": 240,
-    "protocol_ok": 94,
-    "protocol_rate": 0.3561,
-    "representable": 259,
-    "updated": 1796892215
+    "hk_alive": 1,
+    "pool_published": 13,
+    "probe_attempted": 24,
+    "protocol_ok": 13,
+    "protocol_rate": 0.2453,
+    "representable": 26,
+    "updated": 1796983145
    },
    "status": "active",
    "url": "https://raw.githubusercontent.com/ermaozi/get_subscribe/main/subscribe/v2ray.txt"
   },
   "e04d53b2144c7bd8": {
    "history": {
-    "last_protocol_ok": 83,
+    "last_protocol_ok": 68,
     "last_unique_added": 2260,
     "last_unique_at": 1796967657,
-    "last_verified_at": 1796711985,
-    "low_verified_rounds": 2,
+    "last_verified_at": 1796983145,
+    "low_verified_rounds": 0,
     "successful_fetches": 11,
     "zero_unique_rounds": 0,
     "zero_verified_rounds": 0
@@ -446,17 +450,17 @@
     "valid": 2361
    },
    "last_probe": {
-    "candidates": 1778,
+    "candidates": 2278,
     "client_hk": 0,
     "client_verified": 0,
     "cn_qualified": 0,
-    "hk_alive": 0,
-    "pool_published": 8,
-    "probe_attempted": 621,
-    "protocol_ok": 8,
-    "protocol_rate": 0.0045,
-    "representable": 1726,
-    "updated": 1796892215
+    "hk_alive": 11,
+    "pool_published": 68,
+    "probe_attempted": 1208,
+    "protocol_ok": 68,
+    "protocol_rate": 0.0299,
+    "representable": 2135,
+    "updated": 1796983145
    },
    "status": "active",
    "url": "https://raw.githubusercontent.com/anaer/Sub/main/clash.yaml"
@@ -466,7 +470,7 @@
     "last_protocol_ok": 86,
     "last_unique_added": 35,
     "last_unique_at": 1796894374,
-    "last_verified_at": 1796892215,
+    "last_verified_at": 1796983145,
     "low_verified_rounds": 0,
     "successful_fetches": 11,
     "zero_unique_rounds": 1,
@@ -488,17 +492,17 @@
     "valid": 292
    },
    "last_probe": {
-    "candidates": 216,
+    "candidates": 222,
     "client_hk": 7,
-    "client_verified": 12,
-    "cn_qualified": 3,
-    "hk_alive": 8,
+    "client_verified": 10,
+    "cn_qualified": 4,
+    "hk_alive": 7,
     "pool_published": 86,
-    "probe_attempted": 207,
+    "probe_attempted": 211,
     "protocol_ok": 86,
-    "protocol_rate": 0.3981,
-    "representable": 216,
-    "updated": 1796892215
+    "protocol_rate": 0.3874,
+    "representable": 222,
+    "updated": 1796983145
    },
    "status": "active",
    "url": "https://raw.githubusercontent.com/peasoft/NoMoreWalls/master/list.txt"
@@ -508,7 +512,7 @@
     "last_protocol_ok": 86,
     "last_unique_added": 222,
     "last_unique_at": 1796967657,
-    "last_verified_at": 1796892215,
+    "last_verified_at": 1796983145,
     "low_verified_rounds": 0,
     "successful_fetches": 11,
     "zero_unique_rounds": 0,
@@ -530,21 +534,21 @@
     "valid": 292
    },
    "last_probe": {
-    "candidates": 219,
+    "candidates": 222,
     "client_hk": 7,
-    "client_verified": 12,
-    "cn_qualified": 3,
-    "hk_alive": 8,
+    "client_verified": 10,
+    "cn_qualified": 4,
+    "hk_alive": 7,
     "pool_published": 86,
-    "probe_attempted": 210,
+    "probe_attempted": 211,
     "protocol_ok": 86,
-    "protocol_rate": 0.3927,
-    "representable": 219,
-    "updated": 1796892215
+    "protocol_rate": 0.3874,
+    "representable": 222,
+    "updated": 1796983145
    },
    "status": "active",
    "url": "https://raw.githubusercontent.com/chengaopan/AutoMergePublicNodes/refs/heads/master/list.txt"
   }
  },
- "updated": 1796967657
+ "updated": 1796983145
 }
