@@ -61,6 +61,17 @@ dup_b = dict(full, name="dup-b")
 assert fs.unique_nodes([dup_a, dup_b]) == [dup_a]
 assert fs.unique_nodes([tuic_a, tuic_b]) == [tuic_a, tuic_b]
 
+# 6.1.2) 自动重名后缀不能撞上其它节点本来就有的名称
+named_nodes = [
+    dict(full, name="@EXPRESSVPN_420"),
+    dict(full, uuid="u-6", name="@EXPRESSVPN_420"),
+    dict(full, uuid="u-7", name="@EXPRESSVPN_420-2"),
+]
+fs.unique_node_names(named_nodes)
+assert [n["name"] for n in named_nodes] == [
+    "@EXPRESSVPN_420", "@EXPRESSVPN_420-3", "@EXPRESSVPN_420-2"
+], named_nodes
+
 # 6.2) SIP002 明文 userinfo 中的百分号编码必须还原
 n = fs.parse_uri("ss://aes-128-gcm:p%40ss%3Aword@1.2.3.4:8388#ss-percent")
 assert n and n["password"] == "p@ss:word", n

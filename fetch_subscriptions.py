@@ -586,6 +586,22 @@ def unique_nodes(nodes):
     return unique
 
 
+def unique_node_names(nodes):
+    """给节点分配唯一名称，且不让自动后缀撞上其它节点的真实名称。"""
+    reserved = {node["name"] for node in nodes}
+    used = set()
+    for node in nodes:
+        base = node["name"]
+        name = base
+        suffix = 2
+        while name in used or (name != base and name in reserved):
+            name = f"{base}-{suffix}"
+            suffix += 1
+        node["name"] = name
+        used.add(name)
+    return nodes
+
+
 # ------------------------------------------------------------------ 主流程
 
 def source_label(url: str) -> str:
@@ -756,7 +772,6 @@ def main():
 
     seen = set()
     nodes = []
-    used_names = {}
 
     source_nodes = {item["id"]: [] for item in collected}
     fetch_counts = {}
@@ -773,14 +788,6 @@ def main():
                 continue
             seen.add(key)
 
-            # 节点重名会让 Clash 直接拒绝加载配置，必须去重
-            base = node["name"]
-            if base in used_names:
-                used_names[base] += 1
-                node["name"] = f"{base}-{used_names[base]}"
-            else:
-                used_names[base] = 1
-
             nodes.append(node)
             added += 1
 
@@ -794,6 +801,9 @@ def main():
             "local_degraded": item["local_degraded"],
             "sampled": len(good), "global_added": added,
         }
+
+    # 节点重名会让 Clash 直接拒绝加载配置，必须去重。
+    unique_node_names(nodes)
 
     with open(OUT_FILE, "w", encoding="utf-8") as f:
         yaml.dump({"proxies": nodes}, f, allow_unicode=True,
